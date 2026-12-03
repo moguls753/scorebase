@@ -82,12 +82,17 @@ class RagSearch
       Result.new({ "summary" => "Could not connect to refinement service.", "success" => false })
     end
 
-    def available?
+    def health
       uri = URI("#{RAG_API_URL}/")
-      response = Net::HTTP.get_response(uri)
-      response.is_a?(Net::HTTPSuccess)
+      response = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https", open_timeout: 2, read_timeout: 2) do |http|
+        http.get(uri.request_uri)
+      end
+      return unless response.is_a?(Net::HTTPSuccess)
+
+      data = JSON.parse(response.body)
+      data if data.is_a?(Hash) && data["status"] == "ok"
     rescue StandardError
-      false
+      nil
     end
   end
 end

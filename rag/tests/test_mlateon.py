@@ -4,8 +4,10 @@ from unittest.mock import Mock
 
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 
 from src import config, db
+from src.api.main import app
 from src.pipeline import mlateon, search
 
 
@@ -56,6 +58,23 @@ def test_rebuild_reports_drift_and_only_encodes_new_or_changed_text(tmp_path, ca
     mlateon.build(new, reuse=old)
     encode.assert_called_once_with(['corrected', 'draft'])
     assert mlateon.coverage(new) == dict(matched=3, missing=0, changed=0, ineligible=0)
+
+
+def test_health_reports_the_loaded_index_after_current_link_moves(tmp_path, catalogue, monkeypatch):
+    current, first, second = (tmp_path / name for name in ('current', 'first', 'second'))
+    row = (1, 'two parts', tokens((1, 0)))
+    mlateon.write_index(first, [[row]])
+    mlateon.write_index(second, [[row, (2, 'one part', tokens((0, 1)))]])
+    current.symlink_to(first)
+    monkeypatch.setenv('MLATEON_INDEX_PATH', str(current))
+    monkeypatch.setattr(mlateon, 'Encoder', lambda: Mock(encode=Mock(return_value=[row[2]])))
+    try:
+        with TestClient(app) as client:
+            current.unlink()
+            current.symlink_to(second)
+            assert client.get('/').json()['retrieval'] == {'backend': 'mLateOn', 'release': 'first', 'editions': 1}
+    finally:
+        mlateon._backend.cache_clear()
 
 
 def test_wal_reader_after_last_writer_closes_and_reopens(catalogue, monkeypatch):

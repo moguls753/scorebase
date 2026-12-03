@@ -142,6 +142,7 @@ class Index:
     def __init__(self, path):
         # Pin one release even if the operator switches the 'current' symlink while opening it.
         path = Path(path).resolve(strict=True)
+        self.release = path.name
         manifest = json.loads((path / "manifest.json").read_text())
         if any(manifest.get(k) != v for k, v in FORMAT.items()):
             raise ValueError("Incompatible mLateOn index")
@@ -194,6 +195,7 @@ def warm_up(path):
         if not _valid_tokens(encoder.encode(["sheet music"], query=True)[0]):
             raise ValueError("Invalid mLateOn encoder output")
         db.get_smart_candidate_rows([int(index.ids[0])])
+        return index
 
 
 def search(path, query, limit):

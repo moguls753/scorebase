@@ -23,7 +23,10 @@ async def lifespan(app):
     # Do not accept traffic with missing weights, an incomplete mount, or an unreadable catalogue.
     if path := os.environ.get("MLATEON_INDEX_PATH"):
         from ..pipeline.mlateon import warm_up
-        warm_up(path)
+        index = warm_up(path)
+        app.state.retrieval = {"backend": "mLateOn", "release": index.release, "editions": len(index.ids)}
+    else:
+        app.state.retrieval = {"backend": "Chroma"}
     yield
 
 
@@ -81,7 +84,7 @@ def search_error(exc: Exception) -> HTTPException:
 @app.get("/")
 def health():
     """Health check."""
-    return {"status": "ok", "service": "scorebase-rag"}
+    return {"status": "ok", "service": "scorebase-rag", "retrieval": app.state.retrieval}
 
 
 @app.get("/search")
