@@ -2,8 +2,9 @@
 
 import hashlib
 import json
-from itertools import islice
+from collections import Counter
 from contextlib import closing
+from itertools import islice
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
@@ -17,7 +18,7 @@ MODEL = "lightonai/mLateOn"
 REVISION = "bbd883ae1fadb563056ff73b1061ae8172a3fcda"
 DIMENSION = 128
 MAX_LENGTH = 512
-FORMAT = {"version": 1, "model": MODEL, "revision": REVISION, "max_length": MAX_LENGTH}
+FORMAT = {"version": 2, "model": MODEL, "revision": REVISION, "max_length": MAX_LENGTH}
 
 
 def digest(text):
@@ -56,100 +57,161 @@ def _valid_tokens(vectors):
             and 0 < len(vectors) <= MAX_LENGTH and np.isfinite(vectors).all())
 
 
-def write_index(path, batches):
-    """Consume batches of (score_id, description, document token vectors). Never replace a live index."""
-    path = Path(path)
-    path.mkdir(mode=0o700, parents=True, exist_ok=False)
-    count = 0
-    seen = set()
+def _write_documents(path, batches):
     with (path / "rows.jsonl").open("w", encoding="utf-8") as rows, (path / "tokens.f16").open("wb") as tokens:
         for batch in batches:
-            for sid, text, vectors in batch:
+            for sid, text, source, vectors in batch:
                 vectors = np.asarray(vectors, dtype="<f2")
-                if sid in seen or not _valid_tokens(vectors):
-                    raise ValueError("Invalid or duplicate mLateOn document")
-                seen.add(sid)
-                rows.write(json.dumps([sid, len(vectors), digest(text)]) + "\n")
+                if not _valid_tokens(vectors):
+                    raise ValueError("Invalid mLateOn document tokens")
+                rows.write(json.dumps([sid, len(vectors), digest(text), source]) + "\n")
                 vectors.tofile(tokens)
-                count += 1
-    if not count:
-        raise ValueError("No eligible descriptions to index")
-    # Readers require the manifest: a failed build cannot be opened as a partial index.
-    pending = path / "manifest.tmp"
-    pending.write_text(json.dumps({**FORMAT, "count": count}), encoding="utf-8")
-    pending.rename(path / "manifest.json")
+
+
+def _source_key(source):
+    return source if source and source.strip() else None
+
+
+def _active_by_source(conn):
+    active = Counter()
+    for source, count in conn.execute("SELECT source, count(*) FROM scores WHERE deleted_at IS NULL GROUP BY source ORDER BY source"):
+        active[_source_key(source)] += count
+    return active
+
+
+def _active_counts_digest(counts):
+    # The row map cannot attest to active sources with zero indexed documents.
+    pairs = sorted(counts, key=lambda pair: pair[0] or "")
+    return digest(json.dumps(pairs, separators=(",", ":")))
 
 
 def eligible(conn):
-    rows = conn.execute("""SELECT id, search_text FROM scores
+    rows = conn.execute("""SELECT id, search_text, source FROM scores
         WHERE deleted_at IS NULL AND rag_status IN ('templated', 'indexed')
           AND search_text IS NOT NULL ORDER BY id""")
-    for sid, text in rows:
+    for sid, text, source in rows:
         if text.strip():
-            yield sid, text
+            yield sid, text, _source_key(source)
 
 
 def build(path, reuse=None):
-    prior = Index(reuse) if reuse is not None else None
+    prior = Index(reuse, _for_reuse=True) if reuse is not None else None
     positions = {int(sid): i for i, sid in enumerate(prior.ids)} if prior else {}
     encoder = None
     reused = 0
     encoded = 0
+    expected_sources = {}
+    path = Path(path)
+    path.mkdir(mode=0o700, parents=True, exist_ok=False)
     with closing(db.read_only_connection()) as conn:
+        # Both the denominator and the indexed documents must see the same WAL snapshot.
+        conn.execute("BEGIN")
+        active = _active_by_source(conn)
         rows = eligible(conn)
 
         def batches():
             nonlocal encoder, reused, encoded
             while batch := list(islice(rows, 96)):
                 cached, fresh = [], []
-                for sid, text in batch:
+                for sid, text, source in batch:
+                    expected_sources[sid] = source
                     i = positions.get(sid)
                     if i is not None and prior.hashes[i] == digest(text):
-                        cached.append((sid, text, prior.tokens[prior.offsets[i]:prior.offsets[i + 1]]))
+                        cached.append((sid, text, source, prior.tokens[prior.offsets[i]:prior.offsets[i + 1]]))
                     else:
-                        fresh.append((sid, text))
+                        fresh.append((sid, text, source))
                 reused += len(cached)
                 yield cached
                 if fresh:
                     if encoder is None:
                         encoder = Encoder()
-                    vectors = encoder.encode([text for _, text in fresh])
+                    vectors = encoder.encode([text for _, text, _ in fresh])
                     encoded += len(fresh)
-                    yield ((sid, text, v) for (sid, text), v in zip(fresh, vectors, strict=True))
+                    yield ((*doc, v) for doc, v in zip(fresh, vectors, strict=True))
 
-        write_index(path, batches())
+        _write_documents(path, batches())
+    if not expected_sources:
+        raise ValueError("No eligible descriptions to index")
+    indexed = Counter(expected_sources.values())
+    coverage_rows = [{"source": s, "indexed": indexed[s], "active": n} for s, n in active.items()]
+    manifest = {**FORMAT, "count": len(expected_sources), "source_coverage": coverage_rows,
+                "active_counts_sha256": _active_counts_digest(active.items())}
+    ids, _, _, sources = _read_documents(path, manifest)
+    if dict(zip(ids, sources, strict=True)) != expected_sources:
+        raise ValueError("Written mLateOn sources differ from the build snapshot")
+    # The validated manifest is the commit marker. Incomplete builds are never loadable.
+    pending = path / "manifest.tmp"
+    pending.write_text(json.dumps(manifest), encoding="utf-8")
+    pending.rename(path / "manifest.json")
     return {"reused": reused, "encoded": encoded, "total": reused + encoded}
 
 
 def coverage(path):
-    """Compare every eligible ID and text with one consistent catalogue read."""
+    """Compare the release's eligible IDs, texts and sources with the catalogue supplied now."""
     index = Index(path)
-    hashes = dict(zip(index.ids.tolist(), index.hashes, strict=True))
+    stored_rows = {sid: (h, s) for sid, h, s in zip(index.ids.tolist(), index.hashes, index.sources, strict=True)}
     matched = missing = changed = 0
     with closing(db.read_only_connection()) as conn:
-        for sid, text in eligible(conn):
-            stored = hashes.pop(sid, None)
+        for sid, text, source in eligible(conn):
+            stored = stored_rows.pop(sid, None)
             if stored is None:
                 missing += 1
-            elif stored != digest(text):
+            elif stored != (digest(text), source):
                 changed += 1
             else:
                 matched += 1
-    return {"matched": matched, "missing": missing, "changed": changed, "ineligible": len(hashes)}
+    return {"matched": matched, "missing": missing, "changed": changed, "ineligible": len(stored_rows)}
+
+
+def _validate_coverage(rows, sources, active_counts_sha256):
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Missing mLateOn source coverage")
+    indexed = Counter(sources)
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {"source", "indexed", "active"}:
+            raise ValueError("Invalid mLateOn source coverage row")
+        source, n, active = row['source'], row['indexed'], row['active']
+        if ((source is not None and (not isinstance(source, str) or not source.strip()))
+                or source in seen or type(n) is not int or type(active) is not int or active <= 0
+                or not 0 <= n <= active or n != indexed.pop(source, 0)):
+            raise ValueError("Invalid mLateOn source coverage counts")
+        seen.add(source)
+    if indexed:
+        raise ValueError("Missing indexed source in mLateOn coverage")
+    if _active_counts_digest((r['source'], r['active']) for r in rows) != active_counts_sha256:
+        raise ValueError("Source coverage differs from the active catalogue counts at build time")
+
+
+def _read_documents(path, manifest, *, legacy=False):
+    with (path / "rows.jsonl").open(encoding="utf-8") as f:
+        columns = zip(*(json.loads(line) for line in f), strict=True)
+        if legacy:
+            ids, lengths, hashes = columns
+            sources = None
+        else:
+            ids, lengths, hashes, sources = columns
+            _validate_coverage(manifest.get("source_coverage"), sources, manifest.get("active_counts_sha256"))
+    if (any(type(sid) is not int for sid in ids) or len(set(ids)) != len(ids)
+            or type(manifest.get("count")) is not int or len(ids) != manifest["count"]
+            or any(type(n) is not int or not 0 < n <= MAX_LENGTH for n in lengths)
+            or (path / "tokens.f16").stat().st_size != sum(lengths) * DIMENSION * 2):
+        raise ValueError("Invalid mLateOn row map or token file")
+    return ids, lengths, hashes, sources
 
 
 class Index:
-    def __init__(self, path):
+    def __init__(self, path, *, _for_reuse=False):
         # Pin one release even if the operator switches the 'current' symlink while opening it.
         path = Path(path).resolve(strict=True)
         self.release = path.name
         manifest = json.loads((path / "manifest.json").read_text())
-        if any(manifest.get(k) != v for k, v in FORMAT.items()):
-            raise ValueError("Incompatible mLateOn index")
-        with (path / "rows.jsonl").open() as f:
-            ids, lengths, self.hashes = zip(*(json.loads(line) for line in f), strict=True)
-        if len(set(ids)) != len(ids) or len(ids) != manifest["count"] or min(lengths) < 1 or max(lengths) > MAX_LENGTH:
-            raise ValueError("Invalid mLateOn row map")
+        legacy = _for_reuse and manifest.get("version") == 1
+        expected = {**FORMAT, "version": 1} if legacy else FORMAT
+        if type(manifest.get("version")) is not int or any(manifest.get(k) != v for k, v in expected.items()):
+            raise ValueError("Incompatible mLateOn index (serving requires v2 source coverage)")
+        ids, lengths, self.hashes, self.sources = _read_documents(path, manifest, legacy=legacy)
+        self.source_coverage = manifest.get("source_coverage")
         self.ids = np.asarray(ids, dtype=np.int64)
         self.offsets = np.cumsum([0, *lengths], dtype=np.int64)
         tokens = np.memmap(path / "tokens.f16", dtype="<f2", mode="r")

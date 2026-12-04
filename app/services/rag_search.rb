@@ -90,9 +90,28 @@ class RagSearch
       return unless response.is_a?(Net::HTTPSuccess)
 
       data = JSON.parse(response.body)
-      data if data.is_a?(Hash) && data["status"] == "ok"
+      return unless data.is_a?(Hash) && data["status"] == "ok"
+
+      retrieval = data["retrieval"]
+      if retrieval.is_a?(Hash)
+        retrieval.delete("source_coverage") unless valid_source_coverage?(retrieval["source_coverage"])
+      else
+        data.delete("retrieval")
+      end
+      data
     rescue StandardError
       nil
+    end
+
+    private
+
+    def valid_source_coverage?(rows)
+      rows.is_a?(Array) && rows.all? do |row|
+        next false unless row.is_a?(Hash) && row.key?("source")
+        source, indexed, active = row.values_at("source", "indexed", "active")
+        (source.nil? || (source.is_a?(String) && source.present?)) &&
+          active.is_a?(Integer) && active.positive? && indexed.is_a?(Integer) && indexed.between?(0, active)
+      end
     end
   end
 end

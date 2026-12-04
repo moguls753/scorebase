@@ -24,7 +24,8 @@ async def lifespan(app):
     if path := os.environ.get("MLATEON_INDEX_PATH"):
         from ..pipeline.mlateon import warm_up
         index = warm_up(path)
-        app.state.retrieval = {"backend": "mLateOn", "release": index.release, "editions": len(index.ids)}
+        app.state.retrieval = {"backend": "mLateOn", "release": index.release, "editions": len(index.ids),
+                               "source_coverage": index.source_coverage}
     else:
         app.state.retrieval = {"backend": "Chroma"}
     yield

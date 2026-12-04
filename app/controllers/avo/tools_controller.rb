@@ -58,7 +58,6 @@ class Avo::ToolsController < Avo::ApplicationController
 
     @rag_health = RagSearch.health
     @retrieval = @rag_health&.dig("retrieval") || {}
-    @sources = SmartSearchCatalogueStats.by_source
   end
 
   private

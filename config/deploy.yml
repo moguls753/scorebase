@@ -135,7 +135,7 @@ accessories:
     host: 46.224.124.123
     port: "127.0.0.1:8000:8000"
   rag:
-    image: ghcr.io/moguls753/scorebase-rag:mlateon-v1
+    image: ghcr.io/moguls753/scorebase-rag:mlateon-b52be7b
     host: 46.224.124.123
     port: "127.0.0.1:8001:8001"
     env:

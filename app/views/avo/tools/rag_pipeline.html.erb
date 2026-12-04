@@ -1,49 +1,46 @@
-<div class="flex flex-col gap-6">
-  <%= render Avo::PanelComponent.new(name: 'Smart Search') do |c| %>
-    <% c.with_body do %>
-      <div class="px-6 py-4">
-        <% if @rag_health %>
-          <p class="text-green-800">Search service online</p>
-          <% if @retrieval["editions"] %>
-            <p class="mt-2 text-2xl font-bold"><%= number_with_delimiter(@retrieval["editions"]) %> editions in the loaded index</p>
-          <% else %>
-            <p class="mt-2">Index size not reported by the search service.</p>
-          <% end %>
-          <p class="text-sm text-gray-600"><%= [@retrieval["backend"], @retrieval["release"]].compact.join(" · ") %></p>
+<%= render Avo::PanelComponent.new(name: 'Smart Search') do |c| %>
+  <% c.with_body do %>
+    <div class="px-6 py-4">
+      <% if @rag_health %>
+        <p class="text-green-800">Search service online</p>
+        <% if @retrieval["editions"] %>
+          <p class="mt-2 text-2xl font-bold"><%= number_with_delimiter(@retrieval["editions"]) %> editions in the loaded index</p>
         <% else %>
-          <p class="text-red-800">Search service unavailable</p>
+          <p class="mt-2">Index size not reported by the search service.</p>
         <% end %>
-      </div>
-    <% end %>
-  <% end %>
-
-  <%= render Avo::PanelComponent.new(name: 'Catalogue preparation by source') do |c| %>
-    <% c.with_body do %>
-      <div class="overflow-x-auto px-6 py-4">
-        <p class="mb-4 text-sm text-gray-600">Prepared editions have a search text and qualify for the next index build. This is not a count of editions in the running service.</p>
+        <p class="text-sm text-gray-600"><%= [@retrieval["backend"], @retrieval["release"]].compact.join(" · ") %></p>
+      <% else %>
+        <p class="text-red-800">Search service unavailable</p>
+      <% end %>
+    </div>
+    <section class="overflow-x-auto px-6 pb-4">
+      <h2 class="mb-2 font-semibold">Index coverage by source</h2>
+      <% if @retrieval["source_coverage"].present? %>
         <table class="min-w-full text-right text-sm">
           <thead>
             <tr class="border-b border-gray-200 text-gray-600">
               <th scope="col" class="py-2 text-left">Source</th>
-              <th scope="col">Active editions</th>
-              <th scope="col">Prepared for indexing</th>
-              <th scope="col">Ready without search text</th>
-              <th scope="col">Text generation failed</th>
+              <th scope="col">Indexed in loaded release</th>
+              <th scope="col">Active at index build</th>
+              <th scope="col">Coverage</th>
             </tr>
           </thead>
           <tbody>
-            <% @sources.each do |row| %>
+            <% @retrieval["source_coverage"].each do |row| %>
               <tr class="border-b border-gray-100 tabular-nums">
-                <th scope="row" class="py-2 text-left font-medium"><%= row.source.presence || "Unknown" %></th>
-                <td><%= number_with_delimiter(row.active_editions) %></td>
-                <td><%= number_with_delimiter(row.prepared) %></td>
-                <td><%= number_with_delimiter(row.awaiting_text) %></td>
-                <td><%= number_with_delimiter(row.failed) %></td>
+                <th scope="row" class="py-2 text-left font-medium"><%= row["source"] || "Unspecified source" %></th>
+                <td><%= number_with_delimiter(row.fetch("indexed")) %></td>
+                <td><%= number_with_delimiter(row.fetch("active")) %></td>
+                <td><%= number_to_percentage(100.0 * row.fetch("indexed") / row.fetch("active"), precision: 2, strip_insignificant_zeros: true) %></td>
               </tr>
             <% end %>
           </tbody>
         </table>
-      </div>
-    <% end %>
+      <% elsif @rag_health %>
+        <p>Source coverage not reported by the search service.</p>
+      <% else %>
+        <p>Source coverage unavailable.</p>
+      <% end %>
+    </section>
   <% end %>
-</div>
+<% end %>
