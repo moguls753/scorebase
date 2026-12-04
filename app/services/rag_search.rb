@@ -94,7 +94,9 @@ class RagSearch
 
       retrieval = data["retrieval"]
       if retrieval.is_a?(Hash)
-        retrieval.delete("source_coverage") unless valid_source_coverage?(retrieval["source_coverage"])
+        if retrieval.key?("source_coverage") && !valid_source_coverage?(retrieval["source_coverage"])
+          retrieval["source_coverage"] = nil
+        end
       else
         data.delete("retrieval")
       end

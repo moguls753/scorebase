@@ -27,7 +27,10 @@ RSpec.describe "Avo Smart Search dashboard", type: :request do
       status: "ok", retrieval: { backend: "mLateOn", release: "test-release", editions: 17, source_coverage: coverage }
     }.to_json)
     page = visit_dashboard
-    expect(page.text).to include("Search service online", "17 editions in the loaded index", "mLateOn · test-release", "Active at index build")
+    expect(page.text).to include("Search service online", "Coverage by source", "Active at build")
+    expect(page.css("dl > div").map { |pair| pair.css("dt, dd").map(&:text) }).to eq([
+      [ "Editions in loaded index", "17" ], [ "Search engine", "mLateOn" ], [ "Loaded release", "test-release" ]
+    ])
     expect(page.css("table tbody tr").map { |row| row.css("th, td").map(&:text) }).to eq([
       [ "Unspecified source", "2", "2", "100%" ], %w[cpdl 15 20 75%], %w[imslp 0 1,234 0%]
     ])
@@ -36,7 +39,7 @@ RSpec.describe "Avo Smart Search dashboard", type: :request do
   it "keeps an older service online without substituting a catalogue count" do
     stub_request(:get, "#{RagSearch::RAG_API_URL}/").to_return(body: { status: "ok" }.to_json)
     page = visit_dashboard
-    expect(page.text).to include("Search service online", "Index size not reported", "Source coverage not reported")
+    expect(page.text).to include("Search service online", "Not reported", "No breakdown reported for this release")
     expect(page.css("table")).to be_empty
   end
 
@@ -44,7 +47,10 @@ RSpec.describe "Avo Smart Search dashboard", type: :request do
     stub_request(:get, "#{RagSearch::RAG_API_URL}/").to_return(body: {
       status: "ok", retrieval: { backend: "mLateOn", release: "older", editions: 17 }
     }.to_json)
-    expect(visit_dashboard.text).to include("17 editions in the loaded index", "Source coverage not reported")
+    page = visit_dashboard
+    expect(page.css("dd").map(&:text)).to include("17", "older")
+    expect(page.text).to include("No breakdown reported for this release", "activate a v2 mLateOn index")
+    expect(page.css("table")).to be_empty
   end
 
   [ { indexed: 0 }, { indexed: 0, active: 0 }, { indexed: "0", active: 1 } ].each do |bad_counts|
@@ -54,7 +60,8 @@ RSpec.describe "Avo Smart Search dashboard", type: :request do
         status: "ok", retrieval: { backend: "mLateOn", release: "test-release", editions: 17, source_coverage: rows }
       }.to_json)
       page = visit_dashboard
-      expect(page.text).to include("Search service online", "17 editions in the loaded index", "mLateOn · test-release", "Source coverage not reported")
+      expect(page.text).to include("Search service online", "Incomplete source data")
+      expect(page.css("dd").map(&:text)).to include("17", "test-release")
       expect(page.css("table")).to be_empty
     end
   end
@@ -62,7 +69,7 @@ RSpec.describe "Avo Smart Search dashboard", type: :request do
   it "reports an unavailable service without substituting a catalogue count" do
     stub_request(:get, "#{RagSearch::RAG_API_URL}/").to_timeout
     page = visit_dashboard
-    expect(page.text).to include("Search service unavailable", "Source coverage unavailable")
-    expect(page.text).not_to include("editions in the loaded index")
+    expect(page.text).to include("Search service unavailable", "Index details unavailable")
+    expect(page.css("dl, table")).to be_empty
   end
 end

@@ -1,0 +1,38 @@
+.smart-index { max-width: 64rem; margin-inline: auto; }
+.smart-index__status {
+  display: inline-flex; align-items: center; gap: .45rem; width: fit-content;
+  padding: .3rem .75rem; border-radius: 2rem; background: #e6f5ee; color: #15583d;
+  font-size: .8125rem; font-weight: 600;
+}
+.smart-index__status::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; }
+.smart-index__status.is-offline { background: #fcecec; color: #842626; }
+.smart-index__summary, .smart-index__coverage { margin: 0; padding: 1.5rem; }
+.smart-index__summary {
+  display: grid; align-items: start; grid-template-columns: minmax(0, .85fr) minmax(0, .55fr) minmax(0, 1.6fr); gap: 2rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+.smart-index__summary dt, .smart-index__coverage > p, .smart-index__notice p { color: #475569; font-size: .875rem; }
+.smart-index__summary dd { margin: .4rem 0 0; font-weight: 600; }
+.smart-index__summary code { font-size: .875rem; overflow-wrap: anywhere; }
+.smart-index__summary .smart-index__total { font-size: 2rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.smart-index__coverage h2 { margin: 0; font-size: 1.125rem; font-weight: 600; }
+.smart-index__coverage > p, .smart-index__notice p { margin: .25rem 0 0; }
+.smart-index__notice { margin-top: .875rem; padding: .875rem 1rem; border-left: 3px solid #94a3b8; background: #f8fafc; }
+.smart-index__coverage table { width: 100%; margin-top: 1rem; border-collapse: collapse; font-size: .875rem; }
+.smart-index__coverage th, .smart-index__coverage td { padding: .625rem .75rem; text-align: right; font-variant-numeric: tabular-nums; }
+.smart-index__coverage th:first-child { text-align: left; }
+.smart-index__coverage thead { color: #475569; background: #f8fafc; }
+.smart-index__coverage tbody tr { border-bottom: 1px solid #e2e8f0; }
+.smart-index__coverage td:last-child { white-space: nowrap; }
+.smart-index__percent { display: inline-block; min-width: 6.5ch; }
+.smart-index__coverage meter { appearance: none; width: 4rem; height: .45rem; vertical-align: middle; border: 0; border-radius: 1rem; overflow: hidden; background: #e2e8f0; }
+.smart-index__coverage meter::-webkit-meter-bar { background: #e2e8f0; border: 0; box-shadow: none; }
+.smart-index__coverage meter::-webkit-meter-optimum-value { background: #167695; }
+.smart-index__coverage meter::-moz-meter-bar { background: #167695; }
+@media (max-width: 48rem) {
+  .smart-index__summary { grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .smart-index__summary > :last-child { grid-column: 1 / -1; }
+  .smart-index__summary, .smart-index__coverage { padding: 1rem; }
+  .smart-index__coverage th, .smart-index__coverage td { padding: .5rem .3rem; }
+  .smart-index__coverage meter { display: none; }
+}

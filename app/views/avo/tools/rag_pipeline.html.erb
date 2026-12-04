@@ -1,46 +1,66 @@
-<%= render Avo::PanelComponent.new(name: 'Smart Search') do |c| %>
-  <% c.with_body do %>
-    <div class="px-6 py-4">
-      <% if @rag_health %>
-        <p class="text-green-800">Search service online</p>
-        <% if @retrieval["editions"] %>
-          <p class="mt-2 text-2xl font-bold"><%= number_with_delimiter(@retrieval["editions"]) %> editions in the loaded index</p>
-        <% else %>
-          <p class="mt-2">Index size not reported by the search service.</p>
-        <% end %>
-        <p class="text-sm text-gray-600"><%= [@retrieval["backend"], @retrieval["release"]].compact.join(" · ") %></p>
-      <% else %>
-        <p class="text-red-800">Search service unavailable</p>
-      <% end %>
-    </div>
-    <section class="overflow-x-auto px-6 pb-4">
-      <h2 class="mb-2 font-semibold">Index coverage by source</h2>
-      <% if @retrieval["source_coverage"].present? %>
-        <table class="min-w-full text-right text-sm">
-          <thead>
-            <tr class="border-b border-gray-200 text-gray-600">
-              <th scope="col" class="py-2 text-left">Source</th>
-              <th scope="col">Indexed in loaded release</th>
-              <th scope="col">Active at index build</th>
-              <th scope="col">Coverage</th>
-            </tr>
-          </thead>
-          <tbody>
-            <% @retrieval["source_coverage"].each do |row| %>
-              <tr class="border-b border-gray-100 tabular-nums">
-                <th scope="row" class="py-2 text-left font-medium"><%= row["source"] || "Unspecified source" %></th>
-                <td><%= number_with_delimiter(row.fetch("indexed")) %></td>
-                <td><%= number_with_delimiter(row.fetch("active")) %></td>
-                <td><%= number_to_percentage(100.0 * row.fetch("indexed") / row.fetch("active"), precision: 2, strip_insignificant_zeros: true) %></td>
-              </tr>
-            <% end %>
-          </tbody>
-        </table>
-      <% elsif @rag_health %>
-        <p>Source coverage not reported by the search service.</p>
-      <% else %>
-        <p>Source coverage unavailable.</p>
-      <% end %>
-    </section>
-  <% end %>
+<% content_for :head do %>
+  <%= stylesheet_link_tag "avo_smart_search" %>
 <% end %>
+
+<div class="smart-index">
+  <%= render Avo::PanelComponent.new(name: "Smart Search") do |panel| %>
+    <% panel.with_tools do %>
+      <span class="smart-index__status <%= 'is-offline' unless @rag_health %>">
+        <%= @rag_health ? "Search service online" : "Search service unavailable" %>
+      </span>
+    <% end %>
+    <% panel.with_body do %>
+      <% if @rag_health %>
+        <dl class="smart-index__summary">
+          <div>
+            <dt>Editions in loaded index</dt>
+            <dd class="smart-index__total"><%= @retrieval["editions"] ? number_with_delimiter(@retrieval["editions"]) : "Not reported" %></dd>
+          </div>
+          <% if @retrieval["backend"].present? %>
+            <div><dt>Search engine</dt><dd><%= @retrieval["backend"] %></dd></div>
+          <% end %>
+          <% if @retrieval["release"].present? %>
+            <div><dt>Loaded release</dt><dd><code><%= @retrieval["release"] %></code></dd></div>
+          <% end %>
+        </dl>
+      <% end %>
+      <section class="smart-index__coverage" aria-labelledby="coverage-heading">
+        <h2 id="coverage-heading">Coverage by source</h2>
+        <% if @retrieval["source_coverage"].present? %>
+          <p>Share of each source’s active editions included in this index, measured when it was built.</p>
+          <div class="overflow-x-auto">
+            <table aria-labelledby="coverage-heading">
+              <thead>
+                <tr><th scope="col">Source</th><th scope="col">In index</th><th scope="col">Active at build</th><th scope="col">Coverage</th></tr>
+              </thead>
+              <tbody>
+                <% @retrieval["source_coverage"].each do |row| %>
+                  <% indexed, active = row.values_at("indexed", "active") %>
+                  <tr>
+                    <th scope="row"><%= row["source"] || "Unspecified source" %></th>
+                    <td><%= number_with_delimiter(indexed) %></td>
+                    <td><%= number_with_delimiter(active) %></td>
+                    <td><meter aria-hidden="true" min="0" max="<%= active %>" value="<%= indexed %>"></meter><span class="smart-index__percent"><%= number_to_percentage(100.0 * indexed / active, precision: 2, strip_insignificant_zeros: true) %></span></td>
+                  </tr>
+                <% end %>
+              </tbody>
+            </table>
+          </div>
+        <% else %>
+          <div class="smart-index__notice">
+            <% if !@rag_health %>
+              <strong>Index details unavailable</strong>
+              <p>The search service did not respond with a healthy status. Its index size and coverage cannot be shown.</p>
+            <% elsif @retrieval.key?("source_coverage") %>
+              <strong>Incomplete source data</strong>
+              <p>The search service returned invalid source counts. The breakdown is hidden rather than showing partial figures.</p>
+            <% else %>
+              <strong>No breakdown reported for this release</strong>
+              <p>To see source counts, activate a v2 mLateOn index with a compatible search service.</p>
+            <% end %>
+          </div>
+        <% end %>
+      </section>
+    <% end %>
+  <% end %>
+</div>
