@@ -2,7 +2,7 @@
     static fallback (the list rows still show a price when unavailable). Client-
     side-only Ahoy tracking — bots hitting /go/ server-side never fire the JS event.
 
-    Locals: edition:, css_class:, label:, unavailable: (optional) %>
+    Locals: edition:, page_score_id:, placement:, css_class:, label:, unavailable: (optional) %>
 
 <% if edition.purchasable? %>
   <%= link_to "#", class: css_class, aria: { label: buy_cta_label(edition) },
@@ -10,6 +10,8 @@
           controller: "buy-redirect",
           buy_redirect_url_value: buy_redirect_path(edition),
           buy_redirect_score_id_value: edition.id,
+          buy_redirect_page_score_id_value: page_score_id,
+          buy_redirect_placement_value: placement,
           buy_redirect_event_value: Ahoy::Event::CLICK_EVENTS[edition.source],
           action: "click->buy-redirect#go"
         } do %>
