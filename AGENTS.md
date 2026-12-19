@@ -4,8 +4,8 @@ ScoreBase is a Rails/SQLite sheet-music search engine for free scores and commer
 
 ## Release and privacy boundaries
 
-- Stop after local verification. Deployment is the maintainer’s job. A push to `main` triggers deployment after CI passes. Do not commit or push without explicit authorization; do not run `bin/deploy`, `bin/kamal deploy`, publish images, or restart production services.
-- Keep production measurements, partner terms, search analytics and operator-specific procedures out of the public repo. `docs/intern` is an optional symlink to a separate private checkout, not a dependency. Never copy its contents into public diffs or commit credentials. Run `tools/gsc.rb` locally with a service-account key outside the repository (`GSC_KEY`); the account needs access to the Search Console property.
+- Stop after local verification. Deployment is the maintainer’s job. A push to `main` triggers deployment after CI passes. Do not commit or push without explicit authorization; do not run `bin/deploy`, `bin/kamal deploy`, publish images, or restart production services. Any separately authorized one-off write must target **one** role only.
+- Keep production measurements, partner terms, search analytics and operator procedures out of the public repo. Never commit credentials or copy private notes into public diffs. The project must work without private checkouts. Keep service-account keys outside the repository.
 
 ## Local development and verification
 
@@ -28,9 +28,4 @@ ScoreBase is a Rails/SQLite sheet-music search engine for free scores and commer
 - `Score::COMMERCIAL_PARTNERS` defines partner currency and price columns. Use `display_price` and `price_currency`; do not convert prices. Adding a partner also needs localized copy and a working purchase redirect. Keep `Score.free` (non-partner sources) distinct from the user-facing free-price filter, which includes priceless partner rows. SQL negation on a nullable price must not lose those rows.
 - For Stretta purchases, build the canonical URL from the validated slug on our own row, not request input or the ID-only URL: the latter redirect drops attribution. `Stretta::Importer::UPDATABLE` defines importer-owned fields; preserve normalized/admin-owned values and keep crawl timestamps from changing `updated_at` on an unchanged score.
 - Scope pending enrichment jobs by eligible source before sending rows to an LLM. Ordinary imports do not need a manual partner-match rebuild: scheduled jobs for both partners converge changed matches and preserve suppressions. Schedules live in `config/recurring.yml`.
-
-## Operations
-
-- `config/deploy.yml` is authoritative for roles, limits, accessories and aliases. Scope any authorized one-off write to **one** role: an unscoped `app exec --reuse` can execute on both. A reused container shares its memory limit with the serving process; use the job role for heavy work.
-- For sitemap diagnosis distinguish the on-disk file, the origin cache (Thruster), and the CDN. Purging the edge before the origin is fresh can re-cache stale content.
 - RAG `ready` rows still need a search text. The mLateOn snapshot includes active `templated` and `indexed` rows with nonblank texts and does not change Rails statuses. Check actual coverage with `python -m src.pipeline.mlateon --check PATH` against the intended catalogue.

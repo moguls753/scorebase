@@ -24,6 +24,14 @@
 /tmp/pids/*
 !/tmp/pids/.keep
 
+# Keep local databases, notes and generated reports out of the build context.
+**/*.sqlite3*
+/.claude/
+/docs/
+/eval/*.md
+/eval/runs/
+/eval/reports/
+
 # Ignore storage (uploaded files in development and any SQLite databases).
 /storage/*
 !/storage/.keep

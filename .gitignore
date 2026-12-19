@@ -4,6 +4,11 @@
 # belong in git's global ignore instead:
 # `$XDG_CONFIG_HOME/git/ignore` or `~/.config/git/ignore`
 
+# Local development tools and catalogue snapshots (including SQLite sidecars)
+/.claude/
+/.kamal/hooks/*.sample
+*.sqlite3*
+
 # Ignore bundler config.
 /.bundle
 
@@ -40,8 +45,11 @@
 # Test coverage
 /coverage/
 
-# Internal documentation (keep locally, not in public repo)
+# Private notes and generated evaluation results
 /docs/
+/eval/*-plan.md
+/eval/runs/
+/eval/reports/
 
 # Generated sitemap (symlinked from storage/ at runtime; test suite regenerates it).
 # /public/sitemaps is the directory link the entrypoint makes so index-mode child
@@ -49,6 +57,6 @@
 /public/sitemap*.xml.gz
 /public/sitemaps
 
-# Bytecode der Recherche-Skripte in tools/scripts
+# Python bytecode
 __pycache__/
 *.pyc
