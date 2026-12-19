@@ -35,6 +35,8 @@
             controller: "buy-redirect",
             buy_redirect_url_value: buy_path,
             buy_redirect_score_id_value: score.id,
+            buy_redirect_page_score_id_value: score.id,
+            buy_redirect_placement_value: variant,
             buy_redirect_event_value: Ahoy::Event::CLICK_EVENTS[score.source],
             action: "click->buy-redirect#go"
           } do %>
@@ -88,6 +90,8 @@
             controller: "buy-redirect",
             buy_redirect_url_value: buy_path,
             buy_redirect_score_id_value: score.id,
+            buy_redirect_page_score_id_value: score.id,
+            buy_redirect_placement_value: variant,
             buy_redirect_event_value: Ahoy::Event::CLICK_EVENTS[score.source],
             action: "click->buy-redirect#go"
           } do %>

@@ -1,0 +1,63 @@
+<%= render Avo::PanelComponent.new(name: "Affiliate attribution · last 28 complete days") do |c| %>
+  <% c.with_body do %>
+    <div class="px-6 py-4 overflow-x-auto">
+      <p class="text-sm text-gray-500">
+        <%= breakdown.dates.begin %> – <%= breakdown.dates.last %> · First page viewed by referred visitors.
+        A visit counts once per partner and once overall, even after multiple clicks. Clicks are not orders.
+      </p>
+      <% if breakdown.entries.any? %>
+        <table class="min-w-full text-sm mt-4">
+          <thead>
+            <tr class="border-b border-gray-200 text-gray-600">
+              <th class="py-2 text-left">Entry page</th>
+              <th class="text-right">Visits</th>
+              <% Score::COMMERCIAL_PARTNERS.each_value do |partner| %>
+                <th class="text-right">Clicked <%= partner.name %></th>
+              <% end %>
+              <th class="text-right">Any partner</th>
+              <th class="text-right">Click rate</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% breakdown.entries.sort_by { |label, row| [-row.visits, label] }.each do |label, row| %>
+              <tr class="border-b border-gray-100 text-right">
+                <th class="py-2 text-left font-medium"><%= label %></th>
+                <td><%= number_with_delimiter(row.visits) %></td>
+                <% Score::COMMERCIAL_SOURCES.each do |source| %>
+                  <td><%= row.by_partner[source] %></td>
+                <% end %>
+                <td><%= row.converting %></td>
+                <td><%= number_to_percentage(100.0 * row.converting / row.visits, precision: 2) %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      <% else %>
+        <p class="py-2 text-gray-500">No qualifying visits in the event history.</p>
+      <% end %>
+      <% if breakdown.placements.any? %>
+        <table class="min-w-full text-sm mt-4">
+          <thead>
+            <tr class="border-b border-gray-200 text-gray-600">
+              <th class="py-2 text-left">Button placement</th>
+              <% Score::COMMERCIAL_PARTNERS.each_value do |partner| %>
+                <th class="text-right"><%= partner.name %> clicks</th>
+              <% end %>
+            </tr>
+          </thead>
+          <tbody>
+            <% breakdown.placements.sort.each do |label, counts| %>
+              <tr class="border-b border-gray-100 text-right">
+                <th class="py-2 text-left font-medium"><%= label %></th>
+                <% Score::COMMERCIAL_SOURCES.each do |source| %>
+                  <td><%= counts[source] %></td>
+                <% end %>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+        <p class="text-sm text-gray-500">Counts every click. Unknown includes older events without a placement.</p>
+      <% end %>
+    </div>
+  <% end %>
+<% end %>

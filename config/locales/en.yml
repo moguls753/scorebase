@@ -367,8 +367,7 @@ en:
     title: "Impressum"
     contact: "Contact"
     privacy: "Privacy"
-    privacy_title: "No tracking"
-    privacy_desc: "No tracking. No analytics, no advertising cookies."
+    privacy_desc: "ScoreBase uses no analytics or advertising cookies."
     back_to_search: "Back to Search"
 
   # Language names (for the toggle and filter)

@@ -5,11 +5,11 @@
 <% editions = PartnerEditions.for(score) %>
 
 <% if editions.smd.any? %>
-  <%= render "scores/editions", editions: editions.smd,
+  <%= render "scores/editions", editions: editions.smd, page_score_id: score.id,
         heading: t("score.professional_editions"), trust: t("score.professional_editions_trust") %>
 <% end %>
 
 <% if editions.stretta.any? %>
-  <%= render "scores/editions", editions: editions.stretta,
+  <%= render "scores/editions", editions: editions.stretta, page_score_id: score.id,
         heading: t("score.publisher_editions"), trust: t("score.publisher_editions_trust") %>
 <% end %>

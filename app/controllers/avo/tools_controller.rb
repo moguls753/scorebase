@@ -39,6 +39,7 @@ class Avo::ToolsController < Avo::ApplicationController
 
     @range_days = DEFAULT_WINDOW_DAYS
     @stats      = DailyStat.in_window(@range_days).order(date: :desc)
+    @breakdown  = AffiliateBreakdown.new
     @summary    = @stats.summary
 
     clicks_by_score = @stats.measured.each_with_object(Hash.new(0)) do |stat, totals|

@@ -108,15 +108,17 @@ class DailyStat < ApplicationRecord
     }
   end
 
+  def self.excluding_internal(visits)
+    return visits if INTERNAL_HOSTS.empty?
+
+    visits.where("referring_domain IS NULL OR referring_domain NOT IN (?)", INTERNAL_HOSTS)
+  end
+
   # Idempotent; skipped on days with no Ahoy data so pre-cutover rows aren't clobbered with zeros.
   def self.aggregate_for!(date)
     range           = date.beginning_of_day..date.end_of_day
     all_visits      = Ahoy::Visit.where(started_at: range)
-    external_visits = if INTERNAL_HOSTS.any?
-      all_visits.where("referring_domain IS NULL OR referring_domain NOT IN (?)", INTERNAL_HOSTS)
-    else
-      all_visits
-    end
+    external_visits = excluding_internal(all_visits)
     pageviews = Ahoy::Event.where(time: range, name: "$view")
 
     return if pageviews.count.zero? && all_visits.count.zero?

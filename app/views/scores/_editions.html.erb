@@ -3,7 +3,7 @@
     affiliate-tagged buy via /go/ with client-side-only Ahoy tracking (bots hitting
     /go/ server-side never fire the JS event).
 
-    Locals: editions: (non-empty), heading:, trust: %>
+    Locals: editions: (non-empty), page_score_id:, heading:, trust: %>
 
 <% hero = editions.first %>
 <% rest = editions[1..] %>
@@ -35,7 +35,7 @@
         <% end %>
       </span>
     </div>
-    <%= render "scores/buy_link", edition: hero, css_class: "pro-editions__buy", label: buy_cta_label(hero) %>
+    <%= render "scores/buy_link", edition: hero, page_score_id: page_score_id, placement: "edition_hero", css_class: "pro-editions__buy", label: buy_cta_label(hero) %>
   </div>
 
   <% if rest.any? %>
@@ -61,7 +61,7 @@
               </span>
             </span>
           <% end %>
-          <%= render "scores/buy_link", edition: edition, css_class: "pro-editions__item-price",
+          <%= render "scores/buy_link", edition: edition, page_score_id: page_score_id, placement: "edition_list", css_class: "pro-editions__item-price",
                 label: format_score_price(edition).presence || buy_cta_label(edition),
                 unavailable: format_score_price(edition) %>
         </div>

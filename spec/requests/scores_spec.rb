@@ -372,6 +372,9 @@ RSpec.describe 'Scores' do
 
         expect(response.body).to include(%(data-buy-redirect-score-id-value="#{smd.id}"))
         expect(response.body).to include(%(data-buy-redirect-event-value="SMD click"))
+        buttons = Nokogiri::HTML(response.body).css('[data-controller="buy-redirect"]')
+        expect(buttons.map { |node| node['data-buy-redirect-placement-value'] }).to match_array(%w[mobile sidebar])
+        expect(buttons.map { |node| node['data-buy-redirect-page-score-id-value'] }).to all(eq(smd.id.to_s))
       end
 
       it 'includes the SMD category in the meta description' do
@@ -437,6 +440,19 @@ RSpec.describe 'Scores' do
 
         expect(response.body).to include('Professional Editions')
         expect(response.body).to include(score_path(id: edition.id))
+      end
+
+      it 'tracks the free page separately from each edition bought on it' do
+        second = create(:score, :smd, title: 'Locus Iste', composer: 'Anton Bruckner')
+        ScoreSmdMatch.create!(score: free, smd_score: edition, rank: 1)
+        ScoreSmdMatch.create!(score: free, smd_score: second, rank: 2)
+
+        get score_path(id: free.id)
+
+        buttons = Nokogiri::HTML(response.body).css('[data-controller="buy-redirect"]')
+        expect(buttons.map { |node| node['data-buy-redirect-page-score-id-value'] }).to eq([ free.id.to_s ] * 2)
+        expect(buttons.map { |node| node['data-buy-redirect-score-id-value'] }).to eq([ edition.id.to_s, second.id.to_s ])
+        expect(buttons.map { |node| node['data-buy-redirect-placement-value'] }).to eq(%w[edition_hero edition_list])
       end
 
       it 'omits the section without matches' do

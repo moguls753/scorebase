@@ -78,6 +78,23 @@ RSpec.describe "Avo affiliate stats", type: :request do
     expect(response.body).to include("Stretta Music")
   end
 
+  it "shows referred entry conversion separately from raw clicks by button" do
+    time = Date.yesterday.noon
+    score = create(:score, :smd, smd_category: "SATB Choir")
+    visit = Ahoy::Visit.create!(started_at: time, referring_domain: "google.com")
+    Ahoy::Event.create!(visit: visit, time: time, name: "$view", properties: { page: "/de/scores/#{score.id}" })
+    2.times do
+      Ahoy::Event.create!(visit: visit, time: time, name: "SMD click",
+                          properties: { score_id: score.id, placement: "sidebar" })
+    end
+
+    get_affiliate_stats
+
+    rows = Nokogiri::HTML(response.body).css("tbody tr").map { |row| row.css("th,td").map(&:text) }
+    expect(rows).to include([ "Sheet Music Direct · Choir", "1", "1", "0", "1", "100.00%" ])
+    expect(rows).to include([ "Sidebar button", "2", "0" ])
+  end
+
   it "labels the daily clicks table with a column per partner" do
     create(:daily_stat, date: Date.current, human_visits: 1000,
                         partner_page_visits: { "smd" => 200, "stretta" => 80 },
