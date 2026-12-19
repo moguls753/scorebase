@@ -135,6 +135,7 @@
 #  rhythm_distribution        :json
 #  rhythmic_variety           :float
 #  search_text                :text
+#  search_text_fingerprint    :string
 #  search_text_generated_at   :datetime
 #  sections_count             :integer
 #  simultaneous_note_avg      :float
@@ -299,6 +300,7 @@ class Score < ApplicationRecord
 
   # Keep normalized search columns in sync
   before_save :update_normalized_search_columns, if: -> { title_changed? || composer_changed? }
+  before_update :clear_unverified_fingerprint, if: :will_save_change_to_search_text?
 
   # Pagination
   paginates_per 30
@@ -1048,6 +1050,12 @@ class Score < ApplicationRecord
   end
 
   private
+
+  # A manual edit has no known inputs. Regeneration explicitly assigns the
+  # fingerprint even when those inputs (and therefore the digest) are unchanged.
+  def clear_unverified_fingerprint
+    self.search_text_fingerprint = nil unless search_text_fingerprint_came_from_user?
+  end
 
   # Ensemble keywords that should be shown as-is (not reduced to single instrument)
   ENSEMBLE_KEYWORDS = %w[orchestra orchestral band ensemble chamber].freeze

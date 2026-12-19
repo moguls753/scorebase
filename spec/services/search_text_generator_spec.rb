@@ -67,6 +67,11 @@ RSpec.describe SearchTextGenerator do
       result = generator.generate(score)
       expect(result).to be_success
       expect(result.description).to eq("#{prose} Original clefs: C1, C3. Soprano: F#4–E5.")
+
+      score.pitch_range_per_part = { "BC" => { "low" => "C2", "high" => "C3" }, "Soprano" => { "high" => "E5", "low" => "F#4" } }
+      expect(generator.fingerprint(score)).to eq(result.fingerprint)
+      score.pitch_range_per_part["Soprano"]["high"] = "G5"
+      expect(generator.fingerprint(score)).not_to eq(result.fingerprint)
     end
 
     it "does not guess ambiguous ranges or accept pitch limits supplied by the model" do
@@ -80,6 +85,55 @@ RSpec.describe SearchTextGenerator do
       end
       allow(client).to receive(:chat_json).and_return("description" => "#{prose} The tenor ranges between F#4 and E5.")
       expect(generator.generate(score)).not_to be_success
+    end
+  end
+
+  context "with a Stretta edition" do
+    let(:metadata) do
+      { "raw_title" => "Suite", "instrument" => "2 Klarinetten (B), Klavier", "difficulty" => "2-3",
+        "itemtype" => "Partitur und Stimmen", "content" => "<ul><li>Air &amp; Variations</li><li>Gigue</li></ul>",
+        "authors" => [{ "role" => "arranger", "name" => "A. Example", "bio" => "Private bio" }],
+        "minquantity" => "10", "preview_pdfs" => ["42/score.pdf"] }
+    end
+    let(:score) { build(:score, :stretta, stretta_metadata: metadata, instruments: "Clarinet", pedagogical_grade: "Grade 8") }
+
+    it "sends original scoring, materials and credits, not shop data or derived grades" do
+      expect(client).to receive(:chat_json) do |prompt|
+        data = JSON.parse(prompt.match(%r{<data>(.*?)</data>}m)[1])
+        expect(data).to include("scoring" => "2 Klarinetten (B), Klavier", "item_type" => "Partitur und Stimmen",
+                                "difficulty_level" => "2-3", "contents" => "Air & Variations\nGigue")
+        expect(data["authors"]).to eq([{ "role" => "arranger", "name" => "A. Example" }])
+        expect(data).not_to include("minquantity", "preview_pdfs")
+        { "description" => "Suite for two B-flat clarinets and piano, Grade 2–3." }
+      end
+      expect(generator.generate(score)).to be_success
+    end
+
+    it "rejects shortened or invented grades" do
+      allow(client).to receive(:chat_json).and_return({ "description" => "Suite, Grade 2." }, { "description" => "Suite, Grade 8." })
+      expect(generator.generate(score).issues).to include("invalid_grade")
+      score.stretta_metadata = metadata.except("difficulty")
+      expect(generator.generate(score).issues).to include("invalid_grade")
+    end
+
+    it "accepts a short description with only title and scoring" do
+      score.stretta_metadata = { "raw_title" => "Air", "instrument" => "Flöte" }
+      allow(client).to receive(:chat_json).and_return("description" => "Air for flute.")
+      expect(generator.generate(score)).to be_success
+    end
+
+    it "does not call the model without an original title" do
+      score.stretta_metadata = { "vendor" => "Example Press" }
+      expect(client).not_to receive(:chat_json)
+      expect(generator.generate(score).issues).to include("missing_title")
+    end
+
+    it "tracks new contents but ignores reordered metadata and changed preview links" do
+      original = generator.fingerprint(score)
+      score.stretta_metadata = metadata.to_a.reverse.to_h.merge("preview_pdfs" => ["other.pdf"])
+      expect(generator.fingerprint(score)).to eq(original)
+      score.stretta_metadata = metadata.merge("content" => "Allemande")
+      expect(generator.fingerprint(score)).not_to eq(original)
     end
   end
 

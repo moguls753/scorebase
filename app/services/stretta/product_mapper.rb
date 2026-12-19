@@ -22,6 +22,16 @@ module Stretta
       raw_title subtitle itemtype instrument order_no ismn isbn pages
       difficulty minquantity bulk_prices vendor slugs facets product_type authors classification_reason
     ].freeze
+    METADATA_ORDER = (METADATA_KEYS + Product::SEARCH_FIELDS).map(&:to_s).freeze
+
+    # Refresh updates only supplied raw fields, never normalized columns or grouping.
+    # Keep import order even for newly added keys: SQLite compares the encoded JSON
+    # on upsert, so different key order alone would bump updated_at next import.
+    def self.refreshed_metadata(current, product)
+      supplied = product.slice(*Product::REFRESH_FIELDS).transform_keys(title: :raw_title).deep_stringify_keys
+      metadata = current.except(*supplied.keys).merge(supplied.compact_blank)
+      metadata.slice(*METADATA_ORDER).merge(metadata)
+    end
 
     def initialize(composer_index: nil, now: Time.current)
       @composer_index = composer_index

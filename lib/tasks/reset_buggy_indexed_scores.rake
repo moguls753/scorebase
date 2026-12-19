@@ -12,11 +12,12 @@
 # Effect (per row):
 #   rag_status                = "ready"
 #   search_text               = nil
+#   search_text_fingerprint   = nil
 #   search_text_generated_at  = nil
 #   indexed_at                = nil
 #
 # Forensic snapshot (id, title, composer, pedagogical_grade, search_text,
-# search_text_generated_at, indexed_at) is written to tmp/ on both dry-run and
+# search_text_fingerprint, search_text_generated_at, indexed_at) is written to tmp/ on both dry-run and
 # apply, so the original 141 search_texts can be recovered if needed.
 #
 # ChromaDB note: this repo deploys no RAG service via Kamal — there is no
@@ -50,7 +51,7 @@ namespace :rag do
 
     rows = candidates.pluck(
       :id, :title, :composer, :pedagogical_grade,
-      :search_text, :search_text_generated_at, :indexed_at
+      :search_text, :search_text_fingerprint, :search_text_generated_at, :indexed_at
     )
 
     log_dir = Rails.root.join("tmp")
@@ -61,13 +62,14 @@ namespace :rag do
       run_at: Time.current.iso8601,
       mode: apply ? "applied" : "dry_run",
       row_count: total,
-      rows: rows.map { |id, title, composer, grade, text, gen_at, idx_at|
+      rows: rows.map { |id, title, composer, grade, text, fingerprint, gen_at, idx_at|
         {
           id: id,
           title: title,
           composer: composer,
           pedagogical_grade: grade,
           old_search_text: text,
+          old_search_text_fingerprint: fingerprint,
           old_search_text_generated_at: gen_at&.iso8601,
           old_indexed_at: idx_at&.iso8601
         }
@@ -91,6 +93,7 @@ namespace :rag do
     reset_count = candidates.update_all(
       rag_status: "ready",
       search_text: nil,
+      search_text_fingerprint: nil,
       search_text_generated_at: nil,
       indexed_at: nil
     )

@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
 namespace :rag do
-  desc "Generate search_text for RAG. LIMIT=100, BACKEND=deepseek, MODEL=deepseek-v4-flash, SCOPE=priority, FORCE=false"
+  desc "Generate search_text for RAG. LIMIT=100, BACKEND=deepseek, MODEL=deepseek-v4-flash, SCOPE=priority|stretta, FORCE=false"
   task generate: :environment do
-    limit = ENV.fetch("LIMIT", "100").to_i
-    backend = ENV.fetch("BACKEND", "deepseek").to_sym
-    model = ENV.fetch("MODEL", "deepseek-v4-flash")
+    abort "Use SCOPE, not SOURCE, for rag:generate" if ENV["SOURCE"].present?
+
     scope = ENV["SCOPE"]
+    limit = Integer(ENV["LIMIT"], 10) if ENV["LIMIT"]
+    backend = ENV["BACKEND"]&.to_sym
+    model = ENV["MODEL"]
     force = ENV["FORCE"] == "true"
 
     if scope == "priority"
@@ -18,6 +20,14 @@ namespace :rag do
     print_rag_stats
   end
 
+  desc "Count active search texts by fingerprint status without regenerating them. Optional SOURCE=cpdl"
+  task check_search_text: :environment do
+    generator = SearchTextGenerator.new
+    scores = Score.active.by_source(ENV["SOURCE"])
+    counts = scores.find_each.lazy.map { |score| generator.fingerprint_status(score) }.tally
+    %i[current stale unknown absent].each { |status| puts "#{status}: #{counts.fetch(status, 0)}" }
+  end
+
   desc "Reset SMD records for re-templating: clears search_text + sets rag_status=ready"
   task reset_smd: :environment do
     count = Score.where(source: "smd")
@@ -25,6 +35,7 @@ namespace :rag do
       .update_all(
         rag_status: "ready",
         search_text: nil,
+        search_text_fingerprint: nil,
         search_text_generated_at: nil
       )
     puts "Reset #{count} SMD scores to rag_status=ready"
@@ -35,17 +46,15 @@ namespace :rag do
   task reset: :environment do
     scope = ENV.fetch("SCOPE", "failed")
 
-    count = case scope
-    when "failed"
-      Score.rag_failed.update_all(rag_status: "ready", search_text: nil, search_text_generated_at: nil)
-    when "templated"
-      Score.rag_templated.update_all(rag_status: "ready", search_text: nil, search_text_generated_at: nil)
-    when "all"
-      Score.where(rag_status: %w[templated failed]).update_all(rag_status: "ready", search_text: nil, search_text_generated_at: nil)
+    scores = case scope
+    when "failed" then Score.rag_failed
+    when "templated" then Score.rag_templated
+    when "all" then Score.where(rag_status: %w[templated failed])
     else
       abort "Unknown scope: #{scope}. Use SCOPE=failed|templated|all"
     end
 
+    count = scores.update_all(rag_status: "ready", search_text: nil, search_text_fingerprint: nil, search_text_generated_at: nil)
     puts "Reset #{count} scores to rag_status=ready"
   end
 

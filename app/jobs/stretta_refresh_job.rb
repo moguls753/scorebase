@@ -41,8 +41,7 @@ class StrettaRefreshJob < ApplicationJob
     stats[changes.empty? ? :unchanged : :updated] += 1
 
     current = score.stretta_metadata || {}
-    supplied = product.slice(*Stretta::Product::SEARCH_FIELDS).stringify_keys
-    metadata = current.except(*supplied.keys).merge(supplied.compact_blank)
+    metadata = Stretta::ProductMapper.refreshed_metadata(current, product)
     if metadata != current
       changes.merge!(stretta_metadata: metadata, updated_at: Time.current)
       stats[:metadata_changed] += 1

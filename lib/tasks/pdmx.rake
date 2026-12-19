@@ -146,7 +146,7 @@ namespace :pdmx do
     if !dry_run && fixed_ids.any?
       stale = Score.where(id: fixed_ids, rag_status: %w[templated indexed failed])
       stale_ids = stale.pluck(:id)
-      stale.update_all(rag_status: "pending", search_text: nil, search_text_generated_at: nil)
+      stale.update_all(rag_status: "pending", search_text: nil, search_text_fingerprint: nil, search_text_generated_at: nil)
 
       queue_path = Rails.root.join("storage", "rag_reindex_queue.txt")
       File.write(queue_path, stale_ids.join("\n"))

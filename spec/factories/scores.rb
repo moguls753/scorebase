@@ -135,6 +135,7 @@
 #  rhythm_distribution        :json
 #  rhythmic_variety           :float
 #  search_text                :text
+#  search_text_fingerprint    :string
 #  search_text_generated_at   :datetime
 #  sections_count             :integer
 #  simultaneous_note_avg      :float
