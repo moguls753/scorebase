@@ -239,7 +239,7 @@ class HubDataBuilder
       item = public_send(type).find { |i| i[:slug] == slug } || serve_band(type).find { |i| i[:slug] == slug }
       return nil unless item
 
-      current_count(type, item[:name]) >= SERVE_THRESHOLD ? item[:name] : nil
+      item[:name] if meets_serve_threshold?(type, item[:name])
     end
 
     # Hubs between SERVE_THRESHOLD and THRESHOLD: neither listed nor sitemapped, but
@@ -285,15 +285,21 @@ class HubDataBuilder
       end
     end
 
-    def current_count(type, name)
-      case type
-      when :composers then Score.active.where(composer: name).count
-      when :artists then Score.active.where(artist: name).count
-      when :genres then Score.active.by_genre(name).count
-      when :instruments then Score.active.by_instrument(name).count
-      when :periods then Score.active.by_period(name).count
-      when :ensembles then Score.active.where(smd_category: name).deduplicate_arrangements.count
-      else 0
+    def meets_serve_threshold?(type, name)
+      scope = case type
+      when :composers then Score.active.where(composer: name)
+      when :artists then Score.active.where(artist: name)
+      when :genres then Score.active.by_genre(name)
+      when :instruments then Score.active.by_instrument(name, for_threshold: true)
+      when :periods then Score.active.by_period(name)
+      when :ensembles then Score.active.where(smd_category: name).deduplicate_arrangements
+      else return false
+      end
+
+      if type == :instruments || type == :ensembles
+        scope.offset(SERVE_THRESHOLD - 1).exists?
+      else
+        scope.count >= SERVE_THRESHOLD
       end
     end
 

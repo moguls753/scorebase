@@ -304,6 +304,17 @@ RSpec.describe Score do
       expect(Score.by_instrument("lute")).not_to include(flute)
     end
 
+    it "uses the same multi-word and decoy matches for the threshold check and the listing" do
+      create(:score, instruments: "Double Reed, English Horn")
+      create(:score, instruments: "Bass, Flugelhorn")
+      matching_score = create(:score, instruments: "Bass, Double Reed, English Horn, Baritone Horn")
+
+      %w[double-bass horn].each do |instrument|
+        expect(Score.active.by_instrument(instrument)).to contain_exactly(matching_score)
+        expect(Score.active.by_instrument(instrument, for_threshold: true)).to contain_exactly(matching_score)
+      end
+    end
+
     it "still matches an instrument named inside a longer part" do
       score = create(:score, instruments: "Violoncello, Piano")
       expect(Score.by_instrument("cello")).to include(score)

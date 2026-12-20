@@ -162,17 +162,31 @@ RSpec.describe HubDataBuilder do
       expect(described_class.find_by_slug(:ensembles, "concert-band")).to be_nil
     end
 
-    it "re-gates a cached ensemble via current_count's deduped live count" do
-      reps = 12.times.map { create(:score, :smd, smd_category: "Concert Band") }
-      Rails.cache.delete("hub/ensembles")
-      expect(described_class.ensembles.find { |e| e[:slug] == "concert-band" }).to be_present
+    it "looks past decoys and rechecks the cached instrument serve band after a soft delete" do
+      create_list(:score, 8, instruments: "English Horn")
+      horns = create_list(:score, 9, instruments: "Baritone Horn")
 
-      # 3 reps + 8 members: raw rows (11) still >= THRESHOLD, deduped (3) < SERVE_THRESHOLD.
-      # current_count must recount deduped -> nil despite the stale cache listing it.
-      reps.last(9).each(&:destroy)
-      8.times { create(:score, :smd, smd_category: "Concert Band", group_key: "g", is_group_representative: false) }
+      expect(described_class.instruments.pluck(:slug)).not_to include("horn")
+      expect(described_class.find_by_slug(:instruments, "horn")).to eq("Horn")
 
+      horns.first(4).each(&:soft_delete!)
+      expect(described_class.find_by_slug(:instruments, "horn")).to eq("Horn")
+
+      horns.last.soft_delete!
+      expect(described_class.find_by_slug(:instruments, "horn")).to be_nil
+    end
+
+    it "rechecks cached ensembles on visible arrangements but instruments on all active scores" do
+      scores = create_list(:score, 10, :smd, smd_category: "Concert Band", instruments: "Piano")
+      expect(described_class.ensembles.pluck(:count)).to eq([10])
+      expect(described_class.instruments.pluck(:count)).to eq([10])
+
+      scores.last(5).each { |score| score.update!(group_key: "parts", is_group_representative: false) }
+      expect(described_class.find_by_slug(:ensembles, "concert-band")).to eq("Concert Band")
+
+      scores[4].update!(duplicate_of: scores.first)
       expect(described_class.find_by_slug(:ensembles, "concert-band")).to be_nil
+      expect(described_class.find_by_slug(:instruments, "piano")).to eq("Piano")
     end
 
     it "returns nil when cached item no longer meets threshold (stale cache)" do
