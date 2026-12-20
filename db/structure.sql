@@ -218,8 +218,10 @@ CREATE INDEX "index_score_stretta_matches_on_score_id" ON "score_stretta_matches
 CREATE UNIQUE INDEX "index_score_stretta_matches_on_score_id_and_rank" ON "score_stretta_matches" ("score_id", "rank") WHERE suppressed = FALSE /*application='Scorebase'*/;
 CREATE UNIQUE INDEX "index_score_stretta_matches_on_score_id_and_stretta_score_id" ON "score_stretta_matches" ("score_id", "stretta_score_id") /*application='Scorebase'*/;
 CREATE INDEX "index_score_stretta_matches_on_stretta_score_id" ON "score_stretta_matches" ("stretta_score_id") /*application='Scorebase'*/;
+CREATE INDEX "index_scores_on_language_and_deleted_at" ON "scores" ("language", "deleted_at") WHERE language <> '';
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261220200000'),
 ('20261217120000'),
 ('20260815140000'),
 ('20260815130000'),
