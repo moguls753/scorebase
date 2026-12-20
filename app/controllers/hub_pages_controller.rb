@@ -352,8 +352,8 @@ class HubPagesController < ApplicationController
     @filtered_count = filtered_scope.count
     @scores = paginate_filtered(filtered_scope)
 
-    @page_title = t("hub.christmas_instrument_title", instrument: @instrument_name)
-    @page_description = t("hub.christmas_instrument_description", instrument: @instrument_name.downcase, count: @total_count)
+    @page_title = t("hub.christmas_instrument_title", instrument: @instrument_display_name)
+    @page_description = t("hub.christmas_instrument_description", instrument: @instrument_display_name, count: @total_count)
   end
 
   private
@@ -677,13 +677,13 @@ class HubPagesController < ApplicationController
 
   def set_instrument_difficulty_meta
     @instrument_display_name = localized_hub_name(:instruments, params[:instrument_slug], @instrument_name)
-    difficulty_display = t("difficulty.#{@difficulty_slug}", default: @difficulty_name)
+    @difficulty_display_name = t("difficulty.#{@difficulty_slug}", default: @difficulty_name)
     @page_title = t("hub.instrument_difficulty_title",
-      difficulty: difficulty_display,
+      difficulty: @difficulty_display_name,
       instrument: @instrument_display_name)
     @page_description = t("hub.instrument_difficulty_description",
-      difficulty: difficulty_display.downcase,
-      instrument: @instrument_display_name.downcase,
+      difficulty: @difficulty_display_name,
+      instrument: @instrument_display_name,
       count: @total_count)
   end
 
