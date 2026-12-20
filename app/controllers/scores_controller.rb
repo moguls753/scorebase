@@ -16,7 +16,7 @@ class ScoresController < ApplicationController
     @scores = @scores.by_period(params[:period]) if params[:period].present?
     @scores = @scores.by_difficulty(params[:difficulty]) if params[:difficulty].present?
     @scores = @scores.by_length(params[:length]) if params[:length].present?
-    @scores = @scores.where(language: params[:language]) if params[:language].present?
+    @scores = apply_language_filter(@scores, params[:language]) if params[:language].present?
     @scores = @scores.by_instrument(params[:instrument]) if params[:instrument].present?
     @scores = @scores.by_pricing(params[:pricing]) if params[:pricing].present?
     @scores = apply_forces_filter(@scores, params[:voicing]) if params[:voicing].present?
@@ -165,6 +165,15 @@ class ScoresController < ApplicationController
     else
       [nil, nil]
     end
+  end
+
+  def apply_language_filter(scores, language)
+    scores = scores.where(language: language)
+    return scores unless language.is_a?(String)
+    return scores if params[:q].present? || SEARCH_TRIGGER_PARAMS.any? { |p| p != :language && params[p].present? }
+
+    # Opt in to SQLite's partial index only here: changing plans for combined filters or arrays can reorder ties.
+    scores.where.not(language: "")
   end
 
   def apply_forces_filter(scores, forces)
