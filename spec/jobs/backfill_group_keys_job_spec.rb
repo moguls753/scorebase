@@ -122,6 +122,175 @@ RSpec.describe BackfillGroupKeysJob, type: :job do
     end
   end
 
+  describe "#assign_stretta_representatives" do
+    it "limits both candidates and flag changes to Stretta even if keys collide" do
+      smd = create(:score, :smd, group_key: "shared", group_rank: 1, is_group_representative: true)
+      stretta = create(:score, :stretta, group_key: "shared", group_rank: 70)
+      stale = create(:score, :stretta, group_key: "old", deleted_at: Time.current, is_group_representative: true)
+
+      expect(described_class.new.assign_stretta_representatives).to eq(2)
+      expect(smd.reload.is_group_representative).to be(true)
+      expect(stretta.reload.is_group_representative).to be(true)
+      expect(stale.reload.is_group_representative).to be_nil
+      expect(described_class.new.assign_stretta_representatives).to eq(0)
+    end
+  end
+
+  describe "arranger bundles (pass 2)" do
+    let(:title) { "Starlit Path (arr. Sol Vale)" }
+    let(:key) { Score.derive_group_key("#{title} - Flute", thumb) }
+
+    def listing(category, suffix: nil, **attrs)
+      create(:score, :smd, title: [ title, suffix ].compact.join(" - "), thumbnail_url: thumb,
+                           smd_category: category, **attrs)
+    end
+
+    def grouping_state
+      Score.order(:id).pluck(:group_key, :is_group_representative, :duplicate_of_id)
+    end
+
+    it "separates a choral score from an instrumental pack without splitting off its parts" do
+      choir = listing("SATB Choir", group_key: key)
+      pack = listing("Choir Instrumental Pak", group_key: key, is_group_representative: true, price_usd: 39)
+      flute = listing("Choir Instrumental Pak", suffix: "Flute")
+      cello = listing("Choir Instrumental Pak", suffix: "Cello")
+
+      described_class.perform_now
+
+      expect(choir.reload.group_key).to be_nil
+      expect(choir.canonical_score).to be_nil
+      expect(pack.reload.group_key).to eq(key)
+      expect(pack.grouped_parts).to contain_exactly(flute, cello)
+      expect(flute.reload.canonical_score).to eq(pack)
+      expect(Score.active.search("Starlit Path")).to contain_exactly(choir, pack)
+      expect(Score.active.search("Starlit Flute")).to contain_exactly(pack)
+      expect(Score.active.deduplicate_arrangements).to contain_exactly(choir, pack)
+      expect(Score.active.smd_group_representatives).to contain_exactly(pack)
+    end
+
+    it "replaces a stale choral representative even with a deleted vocal part, and converges" do
+      choir = listing("SAB Choir", group_key: key, is_group_representative: true)
+      listing("SAB Choir", suffix: "Soprano", deleted_at: Time.current)
+      full = listing("Choir Instrumental Pak", suffix: "Full Score")
+      part = listing("Choir Instrumental Pak", suffix: "Trumpet")
+
+      described_class.perform_now
+
+      expect(choir.reload.group_key).to be_nil
+      expect(Score.active.smd_group_representatives).to contain_exactly(full)
+      expect(part.reload.canonical_score).to eq(full)
+      expect { described_class.perform_now }.not_to change { grouping_state }
+    end
+
+    it "promotes the trumpet rather than a suppressed Full Score after detaching the choir" do
+      winner = create(:score, :stretta)
+      choir = listing("SATB Choir", group_key: key, is_group_representative: true)
+      full = listing("Choir Instrumental Pak", suffix: "Full Score", duplicate_of: winner)
+      trumpet = listing("Choir Instrumental Pak", suffix: "Trumpet", is_group_representative: false)
+
+      described_class.perform_now
+
+      expect(choir.reload.group_key).to be_nil
+      expect(full.reload.canonical_score).to eq(winner)
+      expect(Score.active.smd_group_representatives).to contain_exactly(trumpet)
+      expect(Score.active.search("Starlit Path")).to contain_exactly(choir, trumpet)
+      expect(Score.active.where(source: "smd").deduplicate_arrangements).to contain_exactly(choir, trumpet)
+      expect { described_class.perform_now }.not_to change { grouping_state }
+    end
+
+    it "clears the stale representative when only suppressed or deleted pack members remain" do
+      choir = listing("SATB Choir")
+      full = listing("Choir Instrumental Pak", suffix: "Full Score", duplicate_of: create(:score, :stretta),
+                     group_key: key, is_group_representative: true)
+      listing("Choir Instrumental Pak", suffix: "Trumpet", deleted_at: Time.current)
+
+      described_class.perform_now
+
+      expect(choir.reload.group_key).to be_nil
+      expect(full.reload.group_key).to eq(key)
+      expect(Score.smd_group_representatives).to be_empty
+      expect(Score.active.search("Starlit Path")).to contain_exactly(choir)
+      expect(Score.active.where(source: "smd").deduplicate_arrangements).to contain_exactly(choir)
+      expect { described_class.perform_now }.not_to change { grouping_state }
+    end
+
+    it "leaves winner eligibility unchanged for another SMD edition and Stretta in the same run" do
+      winner = create(:score)
+      choir = listing("SATB Choir")
+      listing("Choir Instrumental Pak", suffix: "Trumpet")
+      other_thumb = thumb.sub("04493257", "04493258")
+      listing("SATB Choir", thumbnail_url: other_thumb, deleted_at: Time.current)
+      full = listing("Choir Instrumental Pak", suffix: "Full Score", thumbnail_url: other_thumb, duplicate_of: winner)
+      listing("Choir Instrumental Pak", suffix: "Trumpet", thumbnail_url: other_thumb)
+      stretta = create(:score, :stretta, group_key: "stretta:ordinary", group_rank: 10, duplicate_of: winner)
+      create(:score, :stretta, group_key: "stretta:ordinary", group_rank: 70)
+
+      described_class.perform_now
+
+      expect(choir.reload.group_key).to be_nil
+      expect(full.reload.is_group_representative).to be(true)
+      expect(stretta.reload.is_group_representative).to be(true)
+    end
+
+    it "keeps multiple voicings separate even if an uncategorized bundle was keyed first" do
+      set = listing(nil)
+      satb = listing("SATB Choir")
+      ttb = listing("TTB Choir")
+      part = listing("Choir Instrumental Pak", suffix: "Trombone")
+
+      described_class.perform_now
+
+      expect(set.reload.grouped_parts).to contain_exactly(part)
+      expect(satb.reload.group_key).to be_nil
+      expect(ttb.reload.group_key).to be_nil
+    end
+
+    it "preserves a choral set with real vocal and instrumental parts" do
+      set = listing("SATB Choir")
+      voice = listing("SATB Choir", suffix: "Tenor")
+      flute = listing("Choir Instrumental Pak", suffix: "Flute")
+
+      described_class.perform_now
+
+      expect(set.reload.grouped_parts).to contain_exactly(voice, flute)
+    end
+
+    it "keeps a set when even one active part lacks a category" do
+      pack_part = listing("Choir Instrumental Pak", suffix: "Flute")
+      unlabelled = listing(nil, suffix: "Piano")
+      set = listing("Choir")
+
+      described_class.perform_now
+
+      expect(set.reload.grouped_parts).to contain_exactly(pack_part, unlabelled)
+    end
+
+    it "does not infer a conflict from a deleted pack part and an unlabelled active part" do
+      set = listing("Choir")
+      listing("Choir Instrumental Pak", suffix: "Flute", deleted_at: Time.current)
+      part = listing(nil, suffix: "Piano")
+
+      described_class.perform_now
+
+      expect(set.reload.grouped_parts).to contain_exactly(part)
+    end
+
+    it "preserves duplicate and match suppressions when detaching a choral listing" do
+      winner = create(:score, :stretta)
+      choir = listing("SSA Choir", group_key: key, duplicate_of: winner)
+      link = ScoreSmdMatch.create!(score: create(:score), smd_score: choir, rank: 1, suppressed: true)
+      listing("Choir Instrumental Pak", suffix: "Violin")
+
+      described_class.perform_now
+
+      expect(choir.reload.group_key).to be_nil
+      expect(choir.canonical_score).to eq(winner)
+      expect(Score.active.search("Starlit Path")).not_to include(choir)
+      expect(Score.active.deduplicate_arrangements).not_to include(choir)
+      expect(link.reload).to be_suppressed
+    end
+  end
+
   describe "complete-set listings (pass 3)" do
     let(:set_group_key) { "birds of a feather|hl-04493257" }
 

@@ -86,10 +86,11 @@ RSpec.describe Score do
   # representative must still be picked by title shape and price.
   describe 'group_rank in the representative order' do
     it 'leaves an SMD group ranked by title shape' do
-      set = create(:score, :smd, title: 'Crazy Train (arr. Holmes)', group_key: 'g', price_usd: 5)
-      part = create(:score, :smd, title: 'Crazy Train (arr. Holmes) - Trombone 2', group_key: 'g', price_usd: 90)
+      thumb = 'https://example.test/hl-123-md.jpg'
+      set = create(:score, :smd, title: 'Crazy Train (arr. Holmes)', thumbnail_url: thumb, price_usd: 5)
+      part = create(:score, :smd, title: 'Crazy Train (arr. Holmes) - Trombone 2', thumbnail_url: thumb, price_usd: 90)
 
-      BackfillGroupKeysJob.new.send(:assign_representatives)
+      BackfillGroupKeysJob.new.perform
 
       expect(set.reload.is_group_representative).to be true
       expect(part.reload.is_group_representative).to be_nil
@@ -99,7 +100,7 @@ RSpec.describe Score do
       score = create(:score, source: 'stretta', external_id: '1', title: 'Missa', group_key: 'g', group_rank: 10)
       part = create(:score, source: 'stretta', external_id: '2', title: 'Missa', group_key: 'g', group_rank: 70)
 
-      BackfillGroupKeysJob.new.send(:assign_representatives)
+      BackfillGroupKeysJob.new.assign_stretta_representatives
 
       expect(score.reload.is_group_representative).to be true
       expect(part.reload.is_group_representative).to be_nil

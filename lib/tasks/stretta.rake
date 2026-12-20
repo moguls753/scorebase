@@ -54,7 +54,7 @@ namespace :stretta do
     next unless regroup
 
     # A new group key moves rows between groups; the visible one has to be picked again.
-    BackfillGroupKeysJob.new.assign_representatives
+    BackfillGroupKeysJob.new.assign_stretta_representatives
     puts "representatives: #{Score.where(source: 'stretta', is_group_representative: true).count}"
   end
 
