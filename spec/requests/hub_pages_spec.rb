@@ -3,6 +3,71 @@
 require "rails_helper"
 
 RSpec.describe "HubPages" do
+  describe "hub copy" do
+    let(:score_attributes) do
+      { composer: "Muster, Clara", instruments: "Piano", genre: "Motet", genre_status: "normalized",
+        period: "Baroque", pedagogical_grade: "Grade 1", tags: "Christmas", voicing: "SATB" }
+    end
+
+    before do
+      ComposerMapping.create!(original_name: "Muster, Clara", normalized_name: "Muster, Clara")
+      create_list(:score, 10, :stretta, **score_attributes)
+    end
+
+    def expect_neutral_copy(path, count, names)
+      get path
+      expect(response).to have_http_status(:ok)
+
+      doc = Nokogiri::HTML(response.body)
+      hero = doc.at_css(".hub-hero")
+      title = doc.at_css("title").text
+      description = doc.at_css('meta[name="description"]')["content"]
+
+      expect(hero.at_css("h1").text).to include(*names)
+      expect(hero.at_css(".hero-subtitle").text).to include(count.to_s)
+      expect(title).to include(*names)
+      expect(description).to include(count.to_s, *names)
+      [hero.text.squish, title, description].each do |text|
+        expect(text).not_to match(/\bfree\b|kostenlos|gratis/i)
+      end
+      expect(doc.at_css('meta[property="og:title"]')["content"]).to eq(title)
+      expect(doc.at_css('meta[property="og:description"]')["content"]).to eq(description)
+    end
+
+    it "uses the German difficulty label alongside the score count" do
+      get "/de/piano/beginner"
+      expect(Nokogiri::HTML(response.body).at_css(".hero-subtitle").text).to include("Anfänger")
+    end
+
+    [
+      ["", "Piano", "Motet", "Baroque", "Beginner", "Christmas"],
+      ["/de", "Klavier", "Motette", "Barock", "Anfänger", "Weihnacht"]
+    ].each do |prefix, instrument, genre, period, level, christmas|
+      {
+        "/composers/muster-clara" => ["Muster, Clara"],
+        "/genres/motet" => [genre],
+        "/instruments/piano" => [instrument],
+        "/periods/baroque" => [period],
+        "/composers/muster-clara/piano" => ["Muster, Clara", instrument],
+        "/genres/motet/piano" => [genre, instrument],
+        "/periods/baroque/piano" => [period, instrument],
+        "/piano/beginner" => [instrument, level],
+        "/christmas" => [christmas],
+        "/christmas/choir" => [christmas, "SATB"],
+        "/christmas/piano" => [christmas, instrument]
+      }.each do |path, names|
+        it "describes #{prefix}#{path} with only paid scores" do
+          expect_neutral_copy(prefix + path, 10, names)
+        end
+
+        it "describes #{prefix}#{path} with both paid and free scores" do
+          create(:score, :pdmx, **score_attributes)
+          expect_neutral_copy(prefix + path, 11, names)
+        end
+      end
+    end
+  end
+
   describe "GET /genres" do
     it "returns success" do
       get genres_path
