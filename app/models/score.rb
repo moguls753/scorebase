@@ -455,13 +455,18 @@ class Score < ApplicationRecord
 
   # Instrument filter for hub pages (uses FTS5 trigram index for fast substring matching)
   # Accepts hub slugs too: "double-bass" must tokenize as two words or it can never match the index
-  scope :by_instrument, ->(instrument_name) {
+  scope :by_instrument, ->(instrument_name, for_threshold: false) {
     return all if instrument_name.blank?
     needle = instrument_name.to_s.tr("-", " ").downcase
     fts_query = build_fts5_query(needle)
     return all if fts_query.blank?
 
-    matched = where("id IN (SELECT rowid FROM scores_instruments_fts WHERE instruments MATCH ?)", fts_query)
+    # IN materializes every FTS hit. Only the threshold check can stop after a few qualifying rows.
+    matched = if for_threshold
+      joins("INNER JOIN scores_instruments_fts AS hit ON hit.rowid = scores.id").where("hit.instruments MATCH ?", fts_query)
+    else
+      where("id IN (SELECT rowid FROM scores_instruments_fts WHERE instruments MATCH ?)", fts_query)
+    end
     decoys = HubDataBuilder::INSTRUMENT_DECOYS[needle]
     return matched unless decoys
 

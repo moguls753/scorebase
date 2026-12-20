@@ -314,17 +314,86 @@ RSpec.describe "HubPages" do
     end
   end
 
-  describe "GET /instruments/:slug filter options" do
-    # The unfiltered facets are cached; a filtered request must not be served them,
-    # or its dropdowns list composers the filter excludes.
-    around do |example|
-      vorher = Rails.cache
-      Rails.cache = ActiveSupport::Cache::MemoryStore.new
-      example.run
-      Rails.cache = vorher
+  describe "cached instrument and ensemble hubs" do
+    before do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
     end
 
-    it "does not serve cached unfiltered options on a filtered request" do
+    def hub_counts_for(path)
+      counts = []
+      capture = lambda do |event|
+        sql = event.payload[:sql]
+        next if event.payload[:cached] || !sql.start_with?("SELECT COUNT(*)")
+        counts << sql if sql.match?(/scores_instruments_fts|smd_category/)
+      end
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { get path }
+      expect(response).to have_http_status(:success)
+      counts
+    end
+
+    it "runs one exact count on a detail miss and none on a hit, but still rejects stale listings" do
+      scores = create_list(:score, 10, :smd, instruments: "Piano", smd_category: "Concert Band")
+      HubDataBuilder.instruments
+      HubDataBuilder.ensembles
+      paths = [instrument_path(slug: "piano"), ensemble_path(slug: "concert-band")]
+      paths.each do |path|
+        expect(hub_counts_for(path).size).to eq(1)
+        expect(hub_counts_for(path)).to be_empty
+      end
+
+      scores.last(6).each(&:soft_delete!)
+      paths.each do |path|
+        get path
+        expect(response).to have_http_status(:not_found)
+      end
+    end
+
+    it "requires five visible cards for combinations but five active scores for difficulty" do
+      ComposerMapping.create!(original_name: "Fixture", normalized_name: "Fixture")
+      scores = create_list(:score, 5, composer: "Fixture", instruments: "Piano", pedagogical_grade: "Grade 1",
+                           genre: "Pop", genre_status: "normalized", period: "Late Romantic")
+      paths = %w[/composers/fixture/piano /genres/pop/piano /periods/romantic/piano]
+      paths.each do |path|
+        get path
+        expect(response).to have_http_status(:success)
+      end
+
+      scores.last.update!(duplicate_of: scores.first)
+      paths.each do |path|
+        get path
+        expect(response).to have_http_status(:not_found)
+      end
+
+      get "/piano/beginner"
+      expect(response).to have_http_status(:success)
+      html = Nokogiri::HTML(response.body)
+      expect(html.at_css(".hero-subtitle span").text).to eq("5")
+      expect(html.css("turbo-frame#scores a.mm-card").size).to eq(4)
+    end
+
+    it "keeps localized canonicals and paginates sorted cards without indexing later pages" do
+      31.downto(1) { |i| create(:score, instruments: "Piano", title: format("Piece %02d", i)) }
+
+      { "/instruments/piano" => "Piano", "/de/instruments/piano" => "Klavier" }.each do |path, name|
+        get path, params: { sort: "title" }
+        html = Nokogiri::HTML(response.body)
+        expect(html.at_css(".hub-hero h1").text.strip).to eq(name)
+        expect(html.at_css('meta[name="robots"]')).to be_nil
+        expect(html.at_css('link[rel="canonical"]')["href"]).to eq("http://www.example.com#{path}")
+        expect(html.css("link[hreflang]").map { |link| link["hreflang"] }).to contain_exactly("en", "de", "x-default")
+        expect(html.css("turbo-frame#scores a.mm-card").size).to eq(30)
+        expect(html.at_css('a[rel="next"]')["href"]).to eq("#{path}?page=2&sort=title")
+
+        get path, params: { page: 2, sort: "title" }
+        html = Nokogiri::HTML(response.body)
+        expect(html.at_css('meta[name="robots"]')["content"]).to eq("noindex,follow")
+        expect(html.css('link[rel="canonical"], link[hreflang], a[rel="next"]')).to be_empty
+        expect(html.at_css('a[rel="prev"]')["href"]).to eq("#{path}?sort=title")
+        expect(html.css("turbo-frame#scores h3").map { |h| h.text.strip }).to eq(["Piece 31"])
+      end
+    end
+
+    it "does not serve cached unfiltered options on filtered HTML or Turbo requests" do
       12.times { create(:score, composer: "Bach, Johann Sebastian", instruments: "Piano", genre: "Fugue", genre_status: "normalized") }
       12.times { create(:score, composer: "Satie, Erik", instruments: "Piano", genre: "Motet", genre_status: "normalized") }
       ComposerMapping.create!(original_name: "Bach, Johann Sebastian", normalized_name: "Bach, Johann Sebastian")
@@ -333,8 +402,13 @@ RSpec.describe "HubPages" do
       get instrument_path(slug: "piano")
       expect(response.body).to include("motet")
 
-      get instrument_path(slug: "piano", composer: "bach-johann-sebastian")
+      filtered_path = instrument_path(slug: "piano", composer: "bach-johann-sebastian")
+      get filtered_path
       expect(response.body).not_to include("motet")
+
+      get filtered_path, headers: { "Turbo-Frame" => "scores" }
+      options = Nokogiri::HTML(response.body).css("turbo-frame#scores #filter-genre option")
+      expect(options.map { |option| option["value"] }).to contain_exactly("", "fugue")
     end
   end
 end
