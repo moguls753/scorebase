@@ -3,8 +3,8 @@
 # Groups the editions and parts of one Stretta publication
 # (docs/stretta-import-plan.md §6).
 #
-# The "stretta:" prefix is load-bearing: assign_representatives is not filtered by
-# source, so a key colliding with an SMD one would fuse both catalogues into one
+# The "stretta:" prefix is load-bearing: nightly backfill and search rank across
+# sources, so a key colliding with an SMD one would fuse both catalogues into one
 # group and hide the losing source everywhere. norm(instrument) is too: a real
 # part set repeats one instrument and varies itemtype, an arrangement series
 # repeats one itemtype and varies instrument — drop it and the two collapse together.
