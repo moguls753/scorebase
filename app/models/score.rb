@@ -191,7 +191,7 @@
 #  index_scores_on_computed_difficulty           (computed_difficulty)
 #  index_scores_on_created_at                    (created_at)
 #  index_scores_on_deleted_at                    (deleted_at)
-#  index_scores_on_duplicate_of_id               (duplicate_of_id)
+#  index_scores_on_duplicate_of_id               (duplicate_of_id) WHERE duplicate_of_id IS NOT NULL
 #  index_scores_on_duration_seconds              (duration_seconds)
 #  index_scores_on_event_count                   (event_count)
 #  index_scores_on_external_id                   (external_id)
@@ -200,7 +200,7 @@
 #  index_scores_on_genre_status                  (genre_status)
 #  index_scores_on_genre_status_and_lower_genre  (genre_status, LOWER(genre))
 #  index_scores_on_grade_status                  (grade_status)
-#  index_scores_on_group_key                     (group_key)
+#  index_scores_on_group_key_and_representative  (group_key,is_group_representative)
 #  index_scores_on_has_extracted_lyrics          (has_extracted_lyrics)
 #  index_scores_on_has_vocal                     (has_vocal)
 #  index_scores_on_has_vocal_status              (has_vocal_status)
@@ -315,6 +315,10 @@ class Score < ApplicationRecord
   scope :active, -> { where(deleted_at: nil) }
   scope :deleted, -> { where.not(deleted_at: nil) }
   scope :deleted_before, ->(date) { deleted.where("deleted_at < ?", date) }
+
+  def self.catalogue_count
+    Rails.cache.fetch("scores/active_count", expires_in: 15.minutes, race_condition_ttl: 10.seconds) { active.count }
+  end
 
   def soft_delete!
     update!(deleted_at: Time.current)
@@ -473,6 +477,17 @@ class Score < ApplicationRecord
     matched.where(instruments_without(decoys).matches("%#{needle}%"))
   }
 
+  # On a narrow hub, test its rows rather than materializing every catalogue-wide FTS hit.
+  # The trigram query ANDs individual words, not necessarily adjacent or in order.
+  def self.hub_instrument_predicate(instrument)
+    needle = instrument.tr("-", " ").downcase
+    raise ArgumentError unless HubDataBuilder::VALID_INSTRUMENTS.include?(needle)
+
+    decoys = HubDataBuilder::INSTRUMENT_DECOYS[needle]
+    field = decoys ? instruments_without(decoys) : arel_table[:instruments]
+    field.matches_all(needle.split.map { |word| "%#{word}%" })
+  end
+
   # Pricing filter: free (public domain or priceless) vs commercial (partner with price)
   scope :by_pricing, ->(pricing) {
     case pricing
@@ -556,9 +571,6 @@ class Score < ApplicationRecord
 
     # The duplicate_of_id conditions mirror deduplicate_arrangements — if the two
     # drift, search shows a row the listings hide, or hides one they show.
-    #
-    # One id list rather than two OR branches: an OR makes the planner drive off
-    # duplicate_of_id and walk the whole table.
     where(<<~SQL.squish)
       duplicate_of_id IS NULL AND id IN (
         /* Ungrouped matches: include directly */
@@ -790,6 +802,24 @@ class Score < ApplicationRecord
     return itemtype if itemtype
 
     I18n.t("score.set_label", default: "Set") if group_key.present?
+  end
+
+  # Count all active siblings, including hidden parts outside the page's filters.
+  # A singleton has no badge; a multi-row set can have zero titled parts.
+  def self.card_part_counts(scores)
+    keys = scores.filter_map { |score| score.group_key.presence }.uniq
+    return {} if keys.empty?
+
+    members = arel_table[:id].count
+    titled = members.filter(arel_table[:title].matches("% - %"))
+    groups = active.where(group_key: keys).group(:group_key).having(members.gt(1))
+                   .pluck(:group_key, members, titled)
+                   .to_h { |key, total, parts| [key, [total, parts]] }
+
+    scores.each_with_object({}) do |score, counts|
+      total, parts = groups[score.group_key]
+      counts[score.id] = score.stretta? ? total : parts if total
+    end
   end
 
   # Counts what the card advertises as "N parts". SMD marks a part by the title

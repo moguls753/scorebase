@@ -21,6 +21,17 @@ RSpec.describe "SmartSearch", type: :request do
     end
 
     context "happy path" do
+      it "counts siblings outside the recommended scores for the parts badge" do
+        score = create(:score, :stretta, group_key: "suite", is_group_representative: true)
+        create(:score, :stretta, group_key: "suite")
+        rag_payload["recommendations"].first["score_id"] = score.id
+        allow(RagSearch).to receive(:smart_search).and_return(RagSearch::Result.new(rag_payload))
+
+        get smart_search_path(q: query)
+
+        expect(Nokogiri::HTML(response.body).at_css(".mm-badge--parts").text.to_i).to eq(2)
+      end
+
       it "consumes a quota slot, calls RAG, persists a SmartSearchQuery, and renders results" do
         allow(RagSearch).to receive(:smart_search).and_return(RagSearch::Result.new(rag_payload))
 

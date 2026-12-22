@@ -189,8 +189,6 @@ class HubDataBuilder
       Rails.logger.info "[HubDataBuilder] Cache warm complete"
     end
 
-    # Hub heroes link to the instrument combination pages, so every hub needs this
-    # key resolved — a cold one costs ~370ms on a visitor's render.
     def warm_top_instruments
       started = Time.current
       count = 0
@@ -265,8 +263,14 @@ class HubDataBuilder
       else return []
       end
 
-      VALID_INSTRUMENTS.filter_map do |instrument|
-        count = base_scope.by_instrument(instrument).count
+      # One pass over this hub, including on a cold cache or a serve-only page.
+      aggregates = VALID_INSTRUMENTS.map do |instrument|
+        Score.arel_table[:id].count.filter(Score.hub_instrument_predicate(instrument))
+      end
+      counts = base_scope.pick(*aggregates)
+      return [] unless counts
+
+      VALID_INSTRUMENTS.zip(counts).filter_map do |instrument, count|
         next if count < THRESHOLD
 
         { name: instrument.titleize, slug: instrument.parameterize, count: count }

@@ -191,7 +191,7 @@
 #  index_scores_on_computed_difficulty           (computed_difficulty)
 #  index_scores_on_created_at                    (created_at)
 #  index_scores_on_deleted_at                    (deleted_at)
-#  index_scores_on_duplicate_of_id               (duplicate_of_id)
+#  index_scores_on_duplicate_of_id               (duplicate_of_id) WHERE duplicate_of_id IS NOT NULL
 #  index_scores_on_duration_seconds              (duration_seconds)
 #  index_scores_on_event_count                   (event_count)
 #  index_scores_on_external_id                   (external_id)
@@ -200,7 +200,7 @@
 #  index_scores_on_genre_status                  (genre_status)
 #  index_scores_on_genre_status_and_lower_genre  (genre_status, LOWER(genre))
 #  index_scores_on_grade_status                  (grade_status)
-#  index_scores_on_group_key                     (group_key)
+#  index_scores_on_group_key_and_representative  (group_key,is_group_representative)
 #  index_scores_on_has_extracted_lyrics          (has_extracted_lyrics)
 #  index_scores_on_has_vocal                     (has_vocal)
 #  index_scores_on_has_vocal_status              (has_vocal_status)

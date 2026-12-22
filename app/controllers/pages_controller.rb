@@ -1,6 +1,5 @@
 class PagesController < ApplicationController
   def about
-    @total_count = Score.active.count
   end
 
   def impressum
@@ -9,6 +8,6 @@ class PagesController < ApplicationController
   def pro
     # Pro landing page with waitlist form
     # Waitlist implementation: see WaitlistSignupsController and WaitlistMailer
-    @total_count = Score.active.count
+    @total_count = Score.catalogue_count
   end
 end

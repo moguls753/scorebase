@@ -58,9 +58,9 @@
                       <%= score.primary_instrument %>
                     </span>
                   <% end %>
-                  <% if score.has_grouped_parts? %>
+                  <% if (parts_count = @card_part_counts[score.id]) %>
                     <span class="mm-badge mm-badge--parts">
-                      <%= score.group_parts_count %> <%= t('score.parts_label') %>
+                      <%= parts_count %> <%= t('score.parts_label') %>
                     </span>
                   <% end %>
                   <span class="mm-button mm-button-primary mm-button-sm ml-auto inline-flex items-center gap-1.5 group-hover:gap-2 transition-[gap]">

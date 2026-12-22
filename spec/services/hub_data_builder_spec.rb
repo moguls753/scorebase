@@ -21,6 +21,29 @@ RSpec.describe HubDataBuilder do
     end
   end
 
+  describe ".top_instruments_for" do
+    it "returns no links for a noncanonical period on a cache miss" do
+      expect(described_class.top_instruments_for(:period, "Contemporary")).to eq([])
+    end
+
+    it "counts the same matches as FTS in one cold query and caches the full ranking" do
+      composer = "Example, Alice"
+      create_list(:score, 10, composer: composer, instruments: "Bass, Double Reed, Flute, PIANO")
+      create(:score, composer: composer, instruments: "Piano")
+      create(:score, composer: composer, instruments: "Piano", deleted_at: 1.day.ago)
+      create(:score, composer: "Other", instruments: "Piano")
+
+      queries = []
+      capture = ->(*args) { queries << args.last[:sql] if args.last[:sql].include?('FROM "scores"') }
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        expect(described_class.top_instruments_for(:composer, composer, limit: 1).first[:count]).to eq(11)
+        expect(described_class.top_instruments_for(:composer, composer).pluck(:slug, :count))
+          .to contain_exactly(["piano", 11], ["double-bass", 10], ["flute", 10])
+      end
+      expect(queries.size).to eq(1)
+    end
+  end
+
   describe ".ensembles" do
     it "includes an allowlisted category meeting the threshold and excludes below-threshold and non-allowlisted values" do
       12.times { create(:score, :smd, smd_category: "Concert Band") }  # allowlisted, >= THRESHOLD

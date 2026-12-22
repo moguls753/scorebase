@@ -8,6 +8,23 @@ RSpec.describe Score do
     it { should validate_inclusion_of(:source).in_array(Score::SOURCES).allow_nil }
   end
 
+  describe ".catalogue_count" do
+    include ActiveSupport::Testing::TimeHelpers
+
+    it "shares a short-lived count of active scores" do
+      allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      create(:score)
+      create(:score, deleted_at: 1.day.ago)
+      expect(Score.catalogue_count).to eq(1)
+
+      create(:score)
+      expect(Score.catalogue_count).to eq(1)
+      travel 16.minutes do
+        expect(Score.catalogue_count).to eq(2)
+      end
+    end
+  end
+
   describe 'scopes' do
     describe '.needing_thumbnail' do
       it 'finds scores with URL but no cached thumbnail' do
@@ -312,6 +329,7 @@ RSpec.describe Score do
       %w[double-bass horn].each do |instrument|
         expect(Score.active.by_instrument(instrument)).to contain_exactly(matching_score)
         expect(Score.active.by_instrument(instrument, for_threshold: true)).to contain_exactly(matching_score)
+        expect(Score.active.where(Score.hub_instrument_predicate(instrument))).to contain_exactly(matching_score)
       end
     end
 

@@ -133,6 +133,7 @@ class SmartSearchController < ApplicationController
     @rag_result = RagSearch::Result.from_query_record(query_record)
     scores_by_id = Score.active.where(id: query_record.score_ids).index_by(&:id)
     @scores = query_record.score_ids.filter_map { |id| scores_by_id[id] }
+    @card_part_counts = Score.card_part_counts(@scores)
   end
 
   def perform_initial_search(charged_date)

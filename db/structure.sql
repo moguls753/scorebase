@@ -99,7 +99,6 @@ CREATE INDEX "index_scores_on_voicing" ON "scores" ("voicing") /*application='Sc
 CREATE INDEX "index_scores_on_smd_category_and_deleted_at" ON "scores" ("smd_category", "deleted_at") /*application='Scorebase'*/;
 CREATE INDEX "index_scores_on_source_and_last_crawled_at" ON "scores" ("source", "last_crawled_at") /*application='Scorebase'*/;
 CREATE INDEX "index_scores_on_work_key" ON "scores" ("work_key") /*application='Scorebase'*/;
-CREATE INDEX "index_scores_on_duplicate_of_id" ON "scores" ("duplicate_of_id") /*application='Scorebase'*/;
 CREATE UNIQUE INDEX "index_scores_on_source_and_external_id" ON "scores" ("source", "external_id") /*application='Scorebase'*/;
 CREATE INDEX "index_scores_on_instruments" ON "scores" ("instruments") /*application='Scorebase'*/;
 CREATE INDEX "index_scores_on_extraction_status" ON "scores" ("extraction_status") /*application='Scorebase'*/;
@@ -140,7 +139,6 @@ CREATE INDEX "index_scores_on_is_arrangeme" ON "scores" ("is_arrangeme") /*appli
 CREATE INDEX "index_scores_on_price_usd" ON "scores" ("price_usd") /*application='Scorebase'*/;
 CREATE INDEX "index_scores_active_by_created_at" ON "scores" ("created_at" DESC) WHERE deleted_at IS NULL /*application='Scorebase'*/;
 CREATE INDEX "index_scores_on_artist" ON "scores" ("artist") /*application='Scorebase'*/;
-CREATE INDEX "index_scores_on_group_key" ON "scores" ("group_key") /*application='Scorebase'*/;
 CREATE INDEX "index_scores_on_is_group_representative" ON "scores" ("is_group_representative") WHERE is_group_representative = 1 /*application='Scorebase'*/;
 CREATE INDEX "index_scores_on_period_and_deleted_at" ON "scores" ("period", "deleted_at") /*application='Scorebase'*/;
 CREATE TRIGGER scores_search_fts_ai AFTER INSERT ON scores
@@ -219,8 +217,11 @@ CREATE UNIQUE INDEX "index_score_stretta_matches_on_score_id_and_rank" ON "score
 CREATE UNIQUE INDEX "index_score_stretta_matches_on_score_id_and_stretta_score_id" ON "score_stretta_matches" ("score_id", "stretta_score_id") /*application='Scorebase'*/;
 CREATE INDEX "index_score_stretta_matches_on_stretta_score_id" ON "score_stretta_matches" ("stretta_score_id") /*application='Scorebase'*/;
 CREATE INDEX "index_scores_on_language_and_deleted_at" ON "scores" ("language", "deleted_at") WHERE language <> '';
+CREATE INDEX "index_scores_on_duplicate_of_id" ON "scores" ("duplicate_of_id") WHERE duplicate_of_id IS NOT NULL;
+CREATE INDEX "index_scores_on_group_key_and_representative" ON "scores" ("group_key", "is_group_representative");
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261220230000'),
 ('20261220200000'),
 ('20261217120000'),
 ('20260815140000'),

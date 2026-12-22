@@ -24,6 +24,12 @@ production:
     queue: default
     schedule: every week
 
+  # A queue connection may never have queried scores. Include all tables in SQLite's check.
+  optimize_catalogue:
+    queue: default
+    command: 'Score.with_connection { |db| db.execute("PRAGMA optimize(0x10012)") }'
+    schedule: every day at 3:30am
+
   hub_cache_warm:
     class: HubCacheWarmJob
     queue: default

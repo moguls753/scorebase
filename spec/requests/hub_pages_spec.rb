@@ -260,6 +260,26 @@ RSpec.describe "HubPages" do
       expect(response.body).to include("Concert Band Rep")
     end
 
+    it "loads all part badges in one query, including active parts outside the category" do
+      create_list(:score, 10, :smd, smd_category: "Concert Band")
+      %i[smd stretta].each do |source|
+        create(:score, source, smd_category: "Concert Band", group_key: source.to_s, is_group_representative: true)
+        create(:score, source, group_key: source.to_s, title: "Work - Violin")
+        create(:score, source, group_key: source.to_s, title: "Work - Cello", deleted_at: 1.day.ago)
+      end
+      create(:score, :smd, smd_category: "Concert Band", group_key: "solo", is_group_representative: true)
+
+      queries = []
+      capture = ->(*args) { queries << args.last[:sql] if args.last[:sql].match?(/"group_key" (?:IN |= )/) }
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        get ensemble_path(slug: "concert-band")
+      end
+
+      badges = Nokogiri::HTML(response.body).css(".mm-badge--parts")
+      expect(badges.map { |badge| badge.text.to_i }).to contain_exactly(1, 2)
+      expect(queries.size).to eq(1)
+    end
+
     it "excludes hidden arrangement members and other categories" do
       12.times { create(:score, :smd, smd_category: "Concert Band") }
       create(:score, :smd, smd_category: "Concert Band", group_key: "g",

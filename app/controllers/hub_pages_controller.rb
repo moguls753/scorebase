@@ -239,7 +239,7 @@ class HubPagesController < ApplicationController
     @composer_name = find_or_404(:composers, params[:composer_slug])
     @instrument_name = find_or_404(:instruments, params[:instrument_slug])
 
-    @scores = paginate(Score.active.where(composer: @composer_name).by_instrument(@instrument_name))
+    @scores = paginate(Score.active.where(composer: @composer_name).where(Score.hub_instrument_predicate(@instrument_name)))
     not_found if @total_count < HubDataBuilder::SERVE_THRESHOLD
 
     @instrument_display_name = localized_hub_name(:instruments, params[:instrument_slug], @instrument_name)
@@ -252,7 +252,7 @@ class HubPagesController < ApplicationController
     @genre_name = find_or_404(:genres, params[:genre_slug])
     @instrument_name = find_or_404(:instruments, params[:instrument_slug])
 
-    @scores = paginate(Score.active.by_genre(@genre_name).by_instrument(@instrument_name))
+    @scores = paginate(Score.active.by_genre(@genre_name).where(Score.hub_instrument_predicate(@instrument_name)))
     not_found if @total_count < HubDataBuilder::SERVE_THRESHOLD
 
     @genre_display_name = localized_hub_name(:genres, params[:genre_slug], @genre_name)
@@ -266,7 +266,7 @@ class HubPagesController < ApplicationController
     @period_name = find_or_404(:periods, params[:period_slug])
     @instrument_name = find_or_404(:instruments, params[:instrument_slug])
 
-    @scores = paginate(Score.active.by_period(@period_name).by_instrument(@instrument_name))
+    @scores = paginate(Score.active.by_period(@period_name).where(Score.hub_instrument_predicate(@instrument_name)))
     not_found if @total_count < HubDataBuilder::SERVE_THRESHOLD
 
     @period_display_name = localized_hub_name(:periods, params[:period_slug], @period_name)
@@ -384,6 +384,7 @@ class HubPagesController < ApplicationController
   def finalize_pagination(relation)
     relation.load
     raise ActionController::RoutingError, "Page out of range" if params[:page].to_i > 1 && relation.empty?
+    @card_part_counts = Score.card_part_counts(relation)
     relation
   end
 

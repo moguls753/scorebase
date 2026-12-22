@@ -3,7 +3,7 @@ class ScoresController < ApplicationController
   LOW_RESULTS_THRESHOLD = 5
 
   def index
-    @total_count = Score.active.count
+    @total_count = Score.catalogue_count
     @searching = searching?
     return unless @searching # no copyright-risk popularity grid on landing
 
@@ -28,6 +28,8 @@ class ScoresController < ApplicationController
     @scores = @scores.with_attached_thumbnail_image.page(params[:page]).per(24).without_count
     @scores.load
     raise ActionController::RoutingError, "Page out of range" if params[:page].to_i > 1 && @scores.empty?
+
+    @card_part_counts = Score.card_part_counts(@scores)
   end
 
   def show
