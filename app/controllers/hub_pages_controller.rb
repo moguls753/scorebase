@@ -184,7 +184,7 @@ class HubPagesController < ApplicationController
     @filtered_count = unfiltered ? @total_count : filtered_scope.count
 
     # Paginate
-    @scores = paginate_filtered(filtered_scope)
+    @scores = paginate_filtered(filtered_scope, unfiltered_period: unfiltered ? @period_name : nil)
 
     # Dynamic filter options (faceted)
     @filter_options = cached_filter_options("period/#{params[:slug]}", unfiltered) do
@@ -374,8 +374,8 @@ class HubPagesController < ApplicationController
   end
 
   # Paginate without setting @total_count (used when counts are set separately)
-  def paginate_filtered(scope)
-    sorted = apply_sorting(scope).deduplicate_arrangements
+  def paginate_filtered(scope, unfiltered_period: nil)
+    sorted = apply_sorting(scope, unfiltered_period:).deduplicate_arrangements
     finalize_pagination(sorted.with_attached_thumbnail_image.page(params[:page]).without_count)
   end
 
@@ -592,13 +592,12 @@ class HubPagesController < ApplicationController
     HubDataBuilder::PERIOD_ORDER.find { |p| p.parameterize == slug }
   end
 
-  def apply_sorting(scope)
+  def apply_sorting(scope, unfiltered_period: nil)
     case @sort
-    when "popularity" then scope.order_by_popularity
-    when "newest"     then scope.order_by_newest
-    when "title"      then scope.order_by_title
-    when "composer"   then scope.order_by_composer
-    else scope.order_by_popularity
+    when "newest"   then scope.order_by_newest
+    when "title"    then scope.order_by_title
+    when "composer" then scope.order_by_composer
+    else scope.order_by_popularity(unfiltered_period:, page: params[:page])
     end
   end
 

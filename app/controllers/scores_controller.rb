@@ -21,10 +21,9 @@ class ScoresController < ApplicationController
     @scores = @scores.by_pricing(params[:pricing]) if params[:pricing].present?
     @scores = apply_forces_filter(@scores, params[:voicing]) if params[:voicing].present?
     @scores = apply_voice_type_filter(@scores, params[:voice_type]) if params[:voice_type].present?
-    @scores = apply_sorting(@scores, params[:sort])
 
     @filtered_count = @scores.count
-    @scores = @scores.deduplicate_arrangements
+    @scores = apply_sorting(@scores, params[:sort]).deduplicate_arrangements
     @scores = @scores.with_attached_thumbnail_image.page(params[:page]).per(24).without_count
     @scores.load
     raise ActionController::RoutingError, "Page out of range" if params[:page].to_i > 1 && @scores.empty?
@@ -40,7 +39,7 @@ class ScoresController < ApplicationController
 
     return head :gone if @score.deleted_at.present?
 
-    @score.increment!(:views) unless bot? || prefetch?
+    increment_views unless bot? || prefetch?
   end
 
   # NOTE: Hybrid file serving - three approaches by design:
@@ -115,8 +114,21 @@ class ScoresController < ApplicationController
 
   private
 
+  def increment_views
+    @score.increment!(:views)
+  rescue ActiveRecord::StatementTimeout => error
+    raise unless error.cause.is_a?(SQLite3::BusyException)
+
+    # increment! changes the displayed value before attempting the write.
+    @score.restore_views!
+  end
+
   def searching?
     params[:q].present? || SEARCH_TRIGGER_PARAMS.any? { |p| params[p].present? }
+  end
+
+  def only_filter?(filter)
+    params[filter].present? && params[:q].blank? && SEARCH_TRIGGER_PARAMS.none? { |p| p != filter && params[p].present? }
   end
 
   def attachment_for(file_type)
@@ -172,7 +184,7 @@ class ScoresController < ApplicationController
   def apply_language_filter(scores, language)
     scores = scores.where(language: language)
     return scores unless language.is_a?(String)
-    return scores if params[:q].present? || SEARCH_TRIGGER_PARAMS.any? { |p| p != :language && params[p].present? }
+    return scores unless only_filter?(:language)
 
     # Opt in to SQLite's partial index only here: changing plans for combined filters or arrays can reorder ties.
     scores.where.not(language: "")
@@ -219,14 +231,13 @@ class ScoresController < ApplicationController
     case sort
     when "newest"
       scores.order_by_newest
-    when "popularity"
-      scores.order_by_popularity
     when "title"
       scores.order_by_title
     when "composer"
       scores.order_by_composer
     else
-      scores.order_by_popularity # Default
+      period = params[:period] if only_filter?(:period)
+      scores.order_by_popularity(unfiltered_period: period, page: params[:page])
     end
   end
 end

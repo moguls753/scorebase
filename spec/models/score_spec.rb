@@ -226,6 +226,20 @@ RSpec.describe Score do
   end
 
   describe '.deduplicate_arrangements' do
+    it 'keeps both sides of a filtered listing scoped and suppresses duplicates on either branch' do
+      solo = create(:score, period: 'Romantic', is_group_representative: false)
+      rep = create(:score, period: 'Late Romantic', title: 'Valse', group_key: 'valse', is_group_representative: true)
+      create(:score, period: 'Late Romantic', title: 'Valse - Horn', group_key: 'valse', is_group_representative: nil)
+      create(:score, period: 'Romantic', duplicate_of: solo)
+      create(:score, period: 'Late Romantic', group_key: 'copy', is_group_representative: true, duplicate_of: rep)
+      create(:score, period: 'Modern', group_key: 'other', is_group_representative: true)
+
+      scope = Score.where(period: 'Romantic').or(Score.where(period: 'Late Romantic'))
+      expect(scope.deduplicate_arrangements.count).to eq(2)
+      expect(scope.deduplicate_arrangements).to contain_exactly(solo, rep)
+      expect(scope.search('Horn').deduplicate_arrangements).to contain_exactly(rep)
+    end
+
     it 'shows one card per arrangement, preferring Full Score' do
       group_key = 'test arrangement'
       full_score = create(:score, :smd, title: 'Test - Full Score', group_key: group_key, is_group_representative: true)
@@ -309,6 +323,31 @@ RSpec.describe Score do
   end
 
   describe "hub filter scopes" do
+    include ActiveRecord::Explain
+
+    # Rails' SQLite explain drops binds, which can change partial-index selection.
+    def query_plan(&query)
+      sql, binds = collecting_queries_for_explain(&query).sole
+      Score.with_connection do |db|
+        db.exec_query("EXPLAIN QUERY PLAN " + sql, "EXPLAIN", binds).rows.map(&:last).join("\n")
+      end
+    end
+
+    it "reads the first popular cards of broad periods in views index order" do
+      %w[Romantic Modern].each do |period|
+        cards = Score.active.by_period(period).order_by_popularity(unfiltered_period: period).deduplicate_arrangements
+        expect(query_plan { cards.limit(30).load }).to include("index_scores_on_views")
+      end
+    end
+
+    it "uses the partial Christmas choir index for both the count and the popular cards" do
+      choir = Score.active.christmas.satb_choir
+      cards = choir.deduplicate_arrangements.order_by_popularity.limit(30)
+
+      expect(query_plan { choir.count }).to include("index_scores_christmas_choir_by_views")
+      expect(query_plan { cards.load }).to include("index_scores_christmas_choir_by_views")
+    end
+
     it "accepts the slug the hub dropdown emits" do
       score = create(:score, genre: "Art Song", genre_status: "normalized")
       expect(Score.by_genre("art-song")).to include(score)

@@ -18,14 +18,7 @@ class StrettaRefreshJob < ApplicationJob
     client.each_product_batch(handles) do |batch, products|
       rows = scores.where(external_id: batch)
       by_handle = products.index_by { |product| product.fetch(:handle) }
-      Score.transaction do
-        rows.select(:id, :external_id, :stretta_metadata, *PRICE_FIELDS.keys).each do |score|
-          product = by_handle[score.external_id]
-          refresh(score, product, stats) if product
-        end
-        # A confirmed miss rotates too. On a failed request the client never yields.
-        rows.update_all(last_crawled_at: Time.current)
-      end
+      stats = refresh_batch(rows, by_handle, stats)
       stats[:checked] += products.size
       stats[:missing] += batch.size - products.size
     end
@@ -35,6 +28,30 @@ class StrettaRefreshJob < ApplicationJob
   end
 
   private
+
+  # Retry only the rolled-back transaction, not the HTTP request or earlier
+  # batches. Discard its counters along with its writes on each failed attempt.
+  def refresh_batch(rows, by_handle, stats)
+    attempt = 0
+    begin
+      attempt += 1
+      updated_stats = stats.dup
+      Score.transaction(requires_new: true) do
+        rows.select(:id, :external_id, :stretta_metadata, *PRICE_FIELDS.keys).each do |score|
+          product = by_handle[score.external_id]
+          refresh(score, product, updated_stats) if product
+        end
+        # A confirmed miss rotates too. On a failed request the client never yields.
+        rows.update_all(last_crawled_at: Time.current)
+      end
+      updated_stats
+    rescue ActiveRecord::StatementTimeout => error
+      raise unless error.cause.is_a?(SQLite3::BusyException) && attempt < 3
+
+      sleep(2**attempt)
+      retry
+    end
+  end
 
   def refresh(score, product, stats)
     changes = PRICE_FIELDS.transform_values { |key| product[key] }.reject { |field, value| score.public_send(field) == value }

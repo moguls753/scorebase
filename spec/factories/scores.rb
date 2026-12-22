@@ -180,6 +180,7 @@
 # Indexes
 #
 #  index_scores_active_by_created_at             (created_at) WHERE deleted_at IS NULL
+#  index_scores_christmas_choir_by_views         (deleted_at,views) WHERE deleted_at IS NULL AND (LOWER(tags) LIKE '%christmas%' OR LOWER(title) LIKE '%christmas%') AND (instruments LIKE '%SATB%' OR voicing LIKE '%SATB%')
 #  index_scores_on_ambitus_semitones             (ambitus_semitones)
 #  index_scores_on_artist                        (artist)
 #  index_scores_on_brand                         (brand)

@@ -180,6 +180,7 @@
 # Indexes
 #
 #  index_scores_active_by_created_at             (created_at) WHERE deleted_at IS NULL
+#  index_scores_christmas_choir_by_views         (deleted_at,views) WHERE deleted_at IS NULL AND (LOWER(tags) LIKE '%christmas%' OR LOWER(title) LIKE '%christmas%') AND (instruments LIKE '%SATB%' OR voicing LIKE '%SATB%')
 #  index_scores_on_ambitus_semitones             (ambitus_semitones)
 #  index_scores_on_artist                        (artist)
 #  index_scores_on_brand                         (brand)
@@ -497,8 +498,8 @@ class Score < ApplicationRecord
     end
   }
 
-  # Christmas filter for seasonal landing pages
-  # Searches both tags and title for christmas keywords
+  # Keep these two predicates identical to index_scores_christmas_choir_by_views
+  # so SQLite can use the partial index for both the count and the cards.
   scope :christmas, -> {
     where("LOWER(tags) LIKE '%christmas%' OR LOWER(title) LIKE '%christmas%'")
   }
@@ -700,7 +701,9 @@ class Score < ApplicationRecord
   # duplicate_of_id belongs here, not only in the caller: an ungrouped suppressed
   # row satisfies the group_key IS NULL branch and would come through untouched.
   scope :deduplicate_arrangements, -> {
-    not_duplicate.where(group_key: nil).or(not_duplicate.where(is_group_representative: true))
+    # IS 1 keeps the exact boolean test without inviting SQLite to union the
+    # representative-only partial index with every ungrouped row before filtering.
+    not_duplicate.where("scores.group_key IS NULL OR scores.is_group_representative IS ?", 1)
   }
 
   # SMD arrangement representatives = the commercial buy pages listed in the sitemap.
@@ -833,7 +836,18 @@ class Score < ApplicationRecord
 
   # Sorting scopes
   # Popularity = views only. Favorites field reserved for future Pro user favorites.
-  scope :order_by_popularity, -> { order(views: :desc) }
+  scope :order_by_popularity, ->(unfiltered_period: nil, page: nil) {
+    ranked = order(views: :desc)
+    return ranked unless %w[Romantic Modern].include?(unfiltered_period)
+
+    # Only hint that matches are common when a views scan can stop after one
+    # page. Use its reverse rowid tie order on later, period-indexed pages too.
+    ranked = ranked.order(id: :desc)
+    return ranked if page.to_i > 1
+
+    variants = HubDataBuilder::PERIODS.fetch(unfiltered_period)
+    ranked.unscope(where: :period).where("likely(scores.period IN (?))", variants)
+  }
   scope :order_by_newest, -> { order(created_at: :desc) }
   scope :order_by_title, -> { order(title: :asc) }
   scope :order_by_composer, -> { order(composer: :asc) }

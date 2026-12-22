@@ -101,6 +101,24 @@ RSpec.describe 'Scores' do
         expect(response.body).not_to include(I18n.t('search.or_explore'))
       end
 
+      it 'keeps period-only popularity ties stable without losing filtered counts or search terms' do
+        scores = create_list(:score, 24, period: 'Contemporary', views: 5)
+        latest = create(:score, title: 'New Suite', period: 'Modern', views: 5)
+        create(:score, period: 'Modern', group_key: 'hidden', views: 100)
+        create(:score, title: 'Older Suite', period: 'Classical', views: 100)
+
+        get scores_path(period: 'Modern')
+        html = parsed(response.body)
+        expect(html.at_css('#scores-results-heading span').text).to eq('26')
+        expect(html.at_css('a.mm-card h3').text.strip).to eq(latest.title)
+
+        get scores_path(period: 'Modern', sort: 'popularity', page: 2)
+        expect(parsed(response.body).css('a.mm-card h3').map { |h| h.text.strip }).to eq([scores.first.title])
+
+        get scores_path(period: 'Modern', q: 'Suite')
+        expect(parsed(response.body).css('a.mm-card h3').map { |h| h.text.strip }).to eq([latest.title])
+      end
+
       it 'treats source as a trigger and filters by it' do
         create(:score, :cpdl, title: 'Cpdl Motet')
         create(:score, :pdmx, title: 'Pdmx Sonata')
@@ -193,6 +211,34 @@ RSpec.describe 'Scores' do
   end
 
   describe 'GET /scores/:id' do
+    let(:browser_headers) do
+      { 'HTTP_USER_AGENT' => 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36' }
+    end
+
+    it 'counts browser views but not bots' do
+      score = create(:score)
+      expect { get score_path(id: score.id), headers: browser_headers }.to change { score.reload.views }.by(1)
+      expect { get score_path(id: score.id), headers: { 'HTTP_USER_AGENT' => 'Googlebot/2.1 (+http://www.google.com/bot.html)' } }
+        .not_to change { score.reload.views }
+    end
+
+    it 'renders the persisted view count if SQLite is busy writing the increment' do
+      score = create(:score, views: 7)
+      expect(Score).to receive(:update_counters) { raise ActiveRecord::StatementTimeout, cause: SQLite3::BusyException.new }
+
+      get score_path(id: score.id), headers: browser_headers
+
+      expect(response).to have_http_status(:success)
+      expect(Nokogiri::HTML(response.body).at_css('.score-stat-value').text).to eq('7')
+      expect(score.reload.views).to eq(7)
+    end
+
+    it 'does not swallow an unrelated timeout writing the view count' do
+      score = create(:score)
+      allow(Score).to receive(:update_counters).and_raise(ActiveRecord::StatementTimeout)
+      expect { get score_path(id: score.id), headers: browser_headers }.to raise_error(ActiveRecord::StatementTimeout)
+    end
+
     it 'returns success with valid JSON-LD structured data' do
       score = create(:score, title: 'Test Piece', composer: 'Test Composer')
       get score_path(id: score.id)
@@ -427,9 +473,6 @@ RSpec.describe 'Scores' do
     end
 
     describe 'professional editions cross-links' do
-      let(:browser_headers) do
-        { 'HTTP_USER_AGENT' => 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36' }
-      end
       let(:free) { create(:score, title: 'Locus Iste', composer: 'Bruckner, Anton') }
       let(:edition) { create(:score, :smd, title: 'Locus Iste', composer: 'Anton Bruckner') }
 

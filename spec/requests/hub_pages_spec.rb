@@ -68,6 +68,45 @@ RSpec.describe "HubPages" do
     end
   end
 
+  describe "GET /periods/romantic" do
+    it "paginates tied cards across period variants without repeating or skipping scores" do
+      scores = create_list(:score, 30, period: "Romantic", views: 10)
+      scores << create(:score, period: "Late Romantic", views: 10, title: "Late Waltz")
+      create(:score, period: "Modern", views: 100)
+
+      titles = [1, 2].flat_map do |page|
+        get period_path(slug: "romantic", page: page)
+        expect(response).to have_http_status(:success)
+        Nokogiri::HTML(response.body).css("turbo-frame#scores a.mm-card h3").map { |h| h.text.strip }
+      end
+      expect(titles).to eq(scores.reverse.map(&:title))
+
+      get period_path(slug: "romantic", q: "Waltz")
+      expect(Nokogiri::HTML(response.body).css("a.mm-card h3").map { |h| h.text.strip }).to eq(["Late Waltz"])
+    end
+  end
+
+  describe "GET /christmas/choir" do
+    it "counts raw title and tag matches before deduplication and keeps voicing-only results searchable" do
+      create(:score, title: "Winter Carol", tags: "preCHRISTMAS", voicing: "satbb")
+      create(:score, title: "Christmastide", instruments: "Double SATB")
+      create(:score, title: "Christmas Part", instruments: "SATB", group_key: "part")
+      create(:score, title: "Christmas Solo", instruments: "Piano")
+      create(:score, title: "Spring Carol", voicing: "SATB")
+      create(:score, title: "Christmas Past", voicing: "SATB", deleted_at: 1.day.ago)
+
+      get christmas_choir_path
+      html = Nokogiri::HTML(response.body)
+      expect(html.at_css(".hero-subtitle span").text).to eq("3")
+      expect(html.css("a.mm-card h3").map { |h| h.text.strip }).to contain_exactly("Winter Carol", "Christmastide")
+
+      get christmas_choir_path(q: "Winter")
+      html = Nokogiri::HTML(response.body)
+      expect(html.at_css("turbo-frame#scores p").text.squish).to start_with("1 / 3")
+      expect(html.css("a.mm-card h3").map { |h| h.text.strip }).to eq(["Winter Carol"])
+    end
+  end
+
   describe "GET /genres" do
     it "returns success" do
       get genres_path

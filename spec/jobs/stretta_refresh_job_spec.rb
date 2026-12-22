@@ -22,6 +22,48 @@ RSpec.describe StrettaRefreshJob do
     end
   end
 
+  context "when writing a fetched batch" do
+    let(:job) { described_class.new }
+    let(:score) { create(:score, :stretta) }
+
+    before do
+      node = { handle: score.external_id, availableForSale: true, priceRange: { minVariantPrice: { amount: "19.00" } },
+               texts: { value: { content: "New list" }.to_json }, previewPdfs: nil }
+      stub_request(:post, endpoint).to_return(body: { data: { p0: node } }.to_json)
+      allow(job).to receive(:sleep)
+    end
+
+    it "retries a rolled-back busy write without fetching or counting the batch twice" do
+      attempts = 0
+      allow(Score).to receive(:transaction).and_wrap_original do |transaction, **options, &write|
+        transaction.call(**options) do
+          write.call
+          attempts += 1
+          raise ActiveRecord::StatementTimeout, cause: SQLite3::BusyException.new if attempts == 1
+        end
+      end
+
+      stats = job.perform(client: client)
+
+      expect(a_request(:post, endpoint)).to have_been_made.once
+      expect(stats).to include(checked: 1, updated: 1, unchanged: 0, metadata_changed: 1)
+      expect(score.reload).to have_attributes(price_eur: 19, last_crawled_at: be_present)
+    end
+
+    it "raises after three busy attempts without rotating the score" do
+      allow(Score).to receive(:transaction) { raise ActiveRecord::StatementTimeout, cause: SQLite3::BusyException.new }
+      expect { job.perform(client: client) }.to raise_error(ActiveRecord::StatementTimeout)
+      expect(Score).to have_received(:transaction).exactly(3).times
+      expect(score.reload.last_crawled_at).to be_nil
+    end
+
+    it "does not retry unrelated timeouts" do
+      allow(Score).to receive(:transaction).and_raise(ActiveRecord::StatementTimeout)
+      expect { job.perform(client: client) }.to raise_error(ActiveRecord::StatementTimeout)
+      expect(Score).to have_received(:transaction).once
+    end
+  end
+
   context "with an imported Stretta edition" do
     let(:texts) do
       { title: "Album", instrument: "Violine", itemtype: "Partitur", content: "Gigue",
