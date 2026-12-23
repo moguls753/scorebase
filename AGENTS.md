@@ -7,6 +7,14 @@ ScoreBase is a Rails/SQLite sheet-music search engine for free scores and commer
 - Stop after local verification. Deployment is the maintainer’s job. A push to `main` triggers deployment after CI passes. Do not commit or push without explicit authorization; do not run `bin/deploy`, `bin/kamal deploy`, publish images, or restart production services. Any separately authorized one-off write must target **one** role only.
 - Keep production measurements, partner terms, search analytics and operator procedures out of the public repo. Never commit credentials or copy private notes into public diffs. The project must work without private checkouts. Keep service-account keys outside the repository.
 
+## Engineering and review standards
+
+- Before adding business rules, trace the decision from its source (e.g. importer and stored fields) through existing models and callers. Identify what the data actually guarantees. Explain the simplest viable approach and why existing behavior is insufficient.
+- Keep one owner for each domain rule. Views and helpers format results; do not duplicate parsing there or classify products by translated labels. Prefer reliable structured data. If a heuristic is necessary, centralize it, document its limits, and test counterexamples and ambiguous input. Do not introduce an abstraction just to move code.
+- Review the actual change, not the ticket label. If a UI change introduces classification or matching, review the data path and architecture as well as the UI. For small copy or styling changes, keep the review proportionate.
+- For independent review, start with the requirement, diff (including new files), and relevant code outside the diff. Form an assessment before reading the implementation report or test results. Check for duplicated rules, misplaced responsibilities, and a simpler solution. Cite concrete evidence and distinguish new problems from existing debt.
+- State any material correctness or design blockers, verification gaps, and the merge verdict. Passing tests do not override a concrete architectural risk introduced or worsened by the change. Recheck fixes before approval.
+
 ## Local development and verification
 
 - Rails: `bin/setup --skip-server` for initial setup, `bin/dev` to start. Use RSpec for Rails: `bundle exec rspec spec/path/to/example_spec.rb` while iterating, then `bundle exec rspec`. Keep specs focused on observable behavior.
