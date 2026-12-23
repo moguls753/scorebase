@@ -40,6 +40,7 @@ class ScoresController < ApplicationController
     return head :gone if @score.deleted_at.present?
 
     increment_views unless bot? || prefetch?
+    @stretta_format = Stretta::FormatPartner.for(@score) if @score.stretta? && @score.purchasable?
   end
 
   # NOTE: Hybrid file serving - three approaches by design:

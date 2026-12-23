@@ -308,6 +308,11 @@ de:
     buy_on_stretta: "Bei Stretta kaufen — %{price}"
     buy_minimum_on_stretta: "Bei Stretta kaufen — %{total} gesamt"
     stretta_hint: "Verlagsausgabe von Stretta Music"
+    stretta_format:
+      heading: "Ausgabe"
+      print: "Druckausgabe"
+      download: "Digitale Ausgabe"
+      total: "%{total} gesamt"
     publisher_editions: "Verlagsausgaben"
     publisher_editions_trust: "Gedruckte und digitale Ausgaben klassischer Verlage, über Stretta Music."
     min_quantity: "Mind. %{count} Stück à %{unit_price}"
