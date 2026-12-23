@@ -22,10 +22,15 @@
     <% minimum = minimum_order(score, unit_price: unit_price) %>
     <% minimum_id = "minimum-order-#{variant}" if minimum %>
     <% label = buy_cta_label(score, minimum: minimum) %>
+    <% if @stretta_format&.alternative %>
+      <% current_format_id = "stretta-format-#{variant}" %>
+      <%= render "scores/stretta_format", stretta_format: @stretta_format, score: score,
+            minimum: minimum, current_format_id: current_format_id %>
+    <% end %>
     <%# JS-based redirect: href="#" so bots can't follow, Stimulus handles the click %>
     <%= link_to "#",
         class: "dl-btn dl-btn--primary dl-btn--buy dl-btn--full",
-        aria: { label: label, describedby: minimum_id },
+        aria: { label: label, describedby: [current_format_id, minimum_id] },
         data: {
           controller: "buy-redirect",
           buy_redirect_url_value: buy_path,

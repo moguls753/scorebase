@@ -308,6 +308,11 @@ en:
     buy_on_stretta: "Buy on Stretta — %{price}"
     buy_minimum_on_stretta: "Buy on Stretta — %{total} total"
     stretta_hint: "Publisher edition from Stretta Music"
+    stretta_format:
+      heading: "Edition"
+      print: "Print edition"
+      download: "Digital edition"
+      total: "%{total} total"
     publisher_editions: "Publisher Editions"
     publisher_editions_trust: "Printed and digital editions from classical publishers, via Stretta Music."
     min_quantity: "Min. %{count} copies at %{unit_price} each"
