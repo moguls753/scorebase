@@ -6,6 +6,7 @@
 
 # Local development tools and catalogue snapshots (including SQLite sidecars)
 /.claude/
+/.pi/
 /.kamal/hooks/*.sample
 *.sqlite3*
 
