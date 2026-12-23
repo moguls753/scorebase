@@ -1,0 +1,26 @@
+<%# locals: (items:, kind:) %>
+<%# Version the rendered list by its contents, not by the time of the daily warmup. %>
+<% cache ["hub-directory", kind, I18n.locale], version: Digest::SHA256.hexdigest(JSON.generate(items)), expires_in: HubDataBuilder::CACHE_TTL do %>
+  <% global_index = 0 %>
+  <% hub_group_by_letter(items).each do |letter, group| %>
+    <section class="hub-letter-group"
+             id="letter-<%= letter %>"
+             data-letter="<%= letter %>"
+             data-list-filter-target="group">
+      <div class="hub-letter-group__header">
+        <span class="hub-letter-group__badge"><%= letter %></span>
+        <span class="hub-letter-group__count"><%= group.size %></span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+        <% group.each do |item| %>
+          <%= render "hub_pages/hub_card_simple",
+              item: item,
+              path: kind == :composer ? composer_path(slug: item[:slug]) : artist_path(slug: item[:slug]),
+              search_attribute: "#{kind}Name",
+              index: global_index %>
+          <% global_index += 1 %>
+        <% end %>
+      </div>
+    </section>
+  <% end %>
+<% end %>

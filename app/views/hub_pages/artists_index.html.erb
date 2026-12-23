@@ -30,28 +30,7 @@
 
   <div class="max-w-7xl mx-auto px-4 sm:px-6 py-0 sm:py-8">
     <% if @artists.any? %>
-      <% global_index = 0 %>
-      <% hub_group_by_letter(@artists).each do |letter, artists_in_group| %>
-        <section class="hub-letter-group"
-                 id="letter-<%= letter %>"
-                 data-letter="<%= letter %>"
-                 data-list-filter-target="group">
-          <div class="hub-letter-group__header">
-            <span class="hub-letter-group__badge"><%= letter %></span>
-            <span class="hub-letter-group__count"><%= artists_in_group.size %></span>
-          </div>
-          <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
-            <% artists_in_group.each do |artist| %>
-              <%= render "hub_pages/hub_card_simple",
-                  item: artist,
-                  path: artist_path(slug: artist[:slug]),
-                  search_attribute: "artistName",
-                  index: global_index %>
-              <% global_index += 1 %>
-            <% end %>
-          </div>
-        </section>
-      <% end %>
+      <%= render "hub_pages/hub_directory", items: @artists, kind: :artist %>
 
       <%= render "hub_pages/hub_no_results",
           message: t('hub.no_artists_found'),

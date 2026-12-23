@@ -218,6 +218,23 @@ RSpec.describe "HubPages" do
   end
 
   describe "GET /composers" do
+    it "reuses the directory until the hub data changes" do
+      original_store = HubPagesController.cache_store
+      HubPagesController.cache_store = :memory_store
+      item = { name: "Bach", slug: "bach", count: 42 }
+      allow(HubDataBuilder).to receive(:composers).and_return([item], [item.dup], [item.merge(count: 43)])
+
+      renders = 0
+      capture = ->(*args) { renders += 1 if args.last[:identifier].end_with?("_hub_card_simple.html.erb") }
+      ActiveSupport::Notifications.subscribed(capture, "render_partial.action_view") do
+        3.times { get composers_path }
+      end
+      expect(renders).to eq(2)
+      expect(Nokogiri::HTML(response.body).at_css(".hub-card__count").text.strip).to eq("43")
+    ensure
+      HubPagesController.cache_store = original_store
+    end
+
     it "returns success" do
       get composers_path
       expect(response).to have_http_status(:success)

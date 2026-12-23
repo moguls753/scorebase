@@ -30,28 +30,7 @@
 
   <div class="max-w-7xl mx-auto px-4 sm:px-6 py-0 sm:py-8">
     <% if @composers.any? %>
-      <% global_index = 0 %>
-      <% hub_group_by_letter(@composers).each do |letter, composers_in_group| %>
-        <section class="hub-letter-group"
-                 id="letter-<%= letter %>"
-                 data-letter="<%= letter %>"
-                 data-list-filter-target="group">
-          <div class="hub-letter-group__header">
-            <span class="hub-letter-group__badge"><%= letter %></span>
-            <span class="hub-letter-group__count"><%= composers_in_group.size %></span>
-          </div>
-          <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
-            <% composers_in_group.each do |composer| %>
-              <%= render "hub_pages/hub_card_simple",
-                  item: composer,
-                  path: composer_path(slug: composer[:slug]),
-                  search_attribute: "composerName",
-                  index: global_index %>
-              <% global_index += 1 %>
-            <% end %>
-          </div>
-        </section>
-      <% end %>
+      <%= render "hub_pages/hub_directory", items: @composers, kind: :composer %>
 
       <%= render "hub_pages/hub_no_results",
           message: t('hub.no_composers_found'),
