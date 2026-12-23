@@ -15,35 +15,76 @@
 <% return unless score.has_downloads? || score.purchasable? %>
 <% buy_path = score.purchasable? ? buy_redirect_path(score) : nil %>
 
-<%# IMSLP/CPDL host the file themselves — label the buttons so. %>
-<% external = score.external? %>
-<% source_name = score.source.to_s.upcase %>
-<% pdf_label  = external ? t("score.download_on_source", file_format: "PDF", source: source_name) : t("score.download_pdf") %>
-<% midi_label = external ? t("score.download_on_source", file_format: "MIDI", source: source_name) : t("score.download_midi") %>
-<% mxl_label  = external ? t("score.download_on_source", file_format: "MXL", source: source_name) : t("score.download_mxl") %>
+<% if buy_path %>
+  <div class="dl-stack">
+    <% tiers = bulk_prices(score) %>
+    <% unit_price = order_unit_price(score, tiers: tiers) %>
+    <% minimum = minimum_order(score, unit_price: unit_price) %>
+    <% minimum_id = "minimum-order-#{variant}" if minimum %>
+    <% label = buy_cta_label(score, minimum: minimum) %>
+    <%# JS-based redirect: href="#" so bots can't follow, Stimulus handles the click %>
+    <%= link_to "#",
+        class: "dl-btn dl-btn--primary dl-btn--buy dl-btn--full",
+        aria: { label: label, describedby: minimum_id },
+        data: {
+          controller: "buy-redirect",
+          buy_redirect_url_value: buy_path,
+          buy_redirect_score_id_value: score.id,
+          buy_redirect_page_score_id_value: score.id,
+          buy_redirect_placement_value: variant,
+          buy_redirect_event_value: Ahoy::Event::CLICK_EVENTS[score.source],
+          action: "click->buy-redirect#go"
+        } do %>
+      <span class="dl-label"><%= label %></span>
+    <% end %>
+    <% if minimum %>
+      <p class="dl-hint dl-hint--warn" id="<%= minimum_id %>">
+        <% if unit_price %>
+          <%= t("score.min_quantity", count: minimum[:quantity], unit_price: format_price(unit_price, score.price_currency)) %>
+        <% else %>
+          <%= t("score.min_quantity_only", count: minimum[:quantity]) %>
+        <% end %>
+      </p>
+    <% end %>
+    <% if unit_price&.positive? && (prices = tiers.compact).any? %>
+      <details class="dl-tiers group">
+        <summary>
+          <span class="group-open:hidden"><%= t("score.show_bulk_prices") %></span>
+          <span class="hidden group-open:inline"><%= t("score.hide_bulk_prices") %></span>
+        </summary>
+        <table class="dl-bulk">
+          <caption class="sr-only"><%= t("score.bulk_prices") %></caption>
+          <thead>
+            <tr>
+              <th scope="col"><%= t("score.quantity") %></th>
+              <th scope="col"><%= t("score.unit_price") %></th>
+            </tr>
+          </thead>
+          <tbody>
+            <% prices.each do |amount, price| %>
+              <tr>
+                <th scope="row"><%= t("score.bulk_price_row", amount: amount) %></th>
+                <td><%= format_price(price, score.price_currency) %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </details>
+    <% end %>
+    <% if variant == :sidebar %>
+      <p class="dl-hint"><%= t("score.#{score.source}_hint") %><% if score.price_currency == "EUR" %> · <%= t("score.price_incl_vat") %><% end %></p>
+    <% end %>
+  </div>
+<% else %>
+  <%# IMSLP/CPDL host the file themselves — label the buttons so. %>
+  <% external = score.external? %>
+  <% source_name = score.source.to_s.upcase %>
+  <% pdf_label  = external ? t("score.download_on_source", file_format: "PDF", source: source_name) : t("score.download_pdf") %>
+  <% midi_label = external ? t("score.download_on_source", file_format: "MIDI", source: source_name) : t("score.download_midi") %>
+  <% mxl_label  = external ? t("score.download_on_source", file_format: "MXL", source: source_name) : t("score.download_mxl") %>
 
-<% if variant == :mobile %>
-  <%# Mobile: Compact single-row layout %>
-  <div class="dl-row">
-    <% if buy_path %>
-      <%# Partner: Single buy button (teal to distinguish from free downloads) %>
-      <%# JS-based redirect: href="#" so bots can't follow, Stimulus handles the click %>
-      <%= link_to "#",
-          class: "dl-btn dl-btn--primary dl-btn--buy",
-          aria: { label: buy_cta_label(score) },
-          data: {
-            controller: "buy-redirect",
-            buy_redirect_url_value: buy_path,
-            buy_redirect_score_id_value: score.id,
-            buy_redirect_page_score_id_value: score.id,
-            buy_redirect_placement_value: variant,
-            buy_redirect_event_value: Ahoy::Event::CLICK_EVENTS[score.source],
-            action: "click->buy-redirect#go"
-          } do %>
-        <span class="dl-label"><%= buy_cta_label(score) %></span>
-      <% end %>
-    <% else %>
-      <%# Free: Download buttons %>
+  <% if variant == :mobile %>
+    <div class="dl-row">
       <% if score.has_pdf? %>
         <%= link_to file_score_path(score, 'pdf', download: true),
             class: "dl-btn dl-btn--primary",
@@ -74,48 +115,9 @@
           <span class="dl-label">MXL<%= " ↗" if external %></span>
         <% end %>
       <% end %>
-    <% end %>
-  </div>
-
-<% else %>
-  <%# Sidebar: Full labels, stacked vertically %>
-  <div class="dl-stack">
-    <% if buy_path %>
-      <%# Partner: Buy button with helper text (teal to distinguish from free downloads) %>
-      <%# JS-based redirect: href="#" so bots can't follow, Stimulus handles the click %>
-      <%= link_to "#",
-          class: "dl-btn dl-btn--primary dl-btn--buy dl-btn--full",
-          aria: { label: buy_cta_label(score) },
-          data: {
-            controller: "buy-redirect",
-            buy_redirect_url_value: buy_path,
-            buy_redirect_score_id_value: score.id,
-            buy_redirect_page_score_id_value: score.id,
-            buy_redirect_placement_value: variant,
-            buy_redirect_event_value: Ahoy::Event::CLICK_EVENTS[score.source],
-            action: "click->buy-redirect#go"
-          } do %>
-        <span class="dl-label"><%= buy_cta_label(score) %></span>
-      <% end %>
-      <% if (minimum = minimum_order(score)) %>
-        <p class="dl-hint dl-hint--warn"><%= t("score.min_quantity", count: minimum[:quantity], total: minimum[:total]) %></p>
-      <% end %>
-      <% if (tiers = bulk_prices(score)).any? %>
-        <table class="dl-bulk">
-          <caption><%= t("score.bulk_prices") %></caption>
-          <tbody>
-            <% tiers.each do |tier| %>
-              <tr>
-                <th scope="row"><%= t("score.bulk_price_row", amount: tier[:amount]) %></th>
-                <td><%= tier[:price] %></td>
-              </tr>
-            <% end %>
-          </tbody>
-        </table>
-      <% end %>
-      <p class="dl-hint"><%= t("score.#{score.source}_hint") %><% if score.price_currency == "EUR" %> · <%= t("score.price_incl_vat") %><% end %></p>
-    <% else %>
-      <%# Free: Download buttons %>
+    </div>
+  <% else %>
+    <div class="dl-stack">
       <% if score.has_pdf? %>
         <%= link_to file_score_path(score, 'pdf', download: true),
             class: "dl-btn dl-btn--primary dl-btn--full",
@@ -151,6 +153,6 @@
           <span class="mm-tooltip"><%= t('score.mxl_hint') %></span>
         </div>
       <% end %>
-    <% end %>
-  </div>
+    </div>
+  <% end %>
 <% end %>
