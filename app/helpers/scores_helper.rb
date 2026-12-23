@@ -813,6 +813,13 @@ module ScoresHelper
     }.to_json.html_safe
   end
 
+  def split_smd_parts(parts)
+    labels = parts.map { |part| smd_main_part_label(part) }
+    counts = labels.tally
+    main_links, remaining = parts.zip(labels).partition { |_, label| label && counts[label] == 1 }
+    [main_links, remaining.map(&:first)]
+  end
+
   private
 
   def breadcrumb_item(position, name, url)
@@ -967,6 +974,35 @@ module ScoresHelper
   # Grouped Parts Helpers (SMD Ensemble Arrangements)
   # ─────────────────────────────────────────────────────────────────
 
+  # The part_name fallback calls a bare title a set, but its contents are unknown.
+  def bare_smd_edition?(part)
+    part.smd? && !part.title&.include?(" - ")
+  end
+
+  def grouped_part_label(part)
+    bare_smd_edition?(part) ? t("score.smd_parts.edition") : part.part_name
+  end
+
+  def smd_main_part_label(part)
+    return unless part.smd?
+    return t("score.smd_parts.edition") if bare_smd_edition?(part)
+
+    name = part.part_name.strip
+    if (full_score = name.match(/\AFull Score( \([^()]+\))?\z/i))
+      return "#{t("score.smd_parts.full_score")}#{full_score[1]}"
+    end
+
+    case name.downcase
+    when "score" then t("score.smd_parts.score")
+    when "conductor score", "conductor's score", "conductor’s score"
+      t("score.smd_parts.conductor_score")
+    when "conductor score (full score)" then t("score.smd_parts.conductor_full_score")
+    when "score and parts", "score & parts", "full score and parts", "full score & parts"
+      t("score.smd_parts.score_and_parts")
+    when "set of parts" then t("score.smd_parts.set_of_parts")
+    end
+  end
+
   # Instrument family patterns for grouping parts
   # Order matters: more specific patterns first
   INSTRUMENT_FAMILIES = {
@@ -995,8 +1031,14 @@ module ScoresHelper
 
   # Group parts by instrument family
   # Returns hash: { "Brass" => [score1, score2], "Woodwinds" => [...] }
-  def group_parts_by_family(parts)
-    grouped = parts.group_by { |part| instrument_family(part.part_name) }
+  def group_parts_by_family(parts, smd:)
+    grouped = parts.group_by do |part|
+      next "Other" if bare_smd_edition?(part)
+
+      family = instrument_family(part.part_name)
+      # The broad "Score" pattern also catches SMD audio like "Full Performance".
+      smd && family == "Score" ? "Other" : family
+    end
 
     # Sort by family order
     FAMILY_ORDER.each_with_object({}) do |family, result|

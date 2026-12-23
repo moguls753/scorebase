@@ -1,6 +1,74 @@
 require 'rails_helper'
+require "active_record/testing/query_assertions"
 
 RSpec.describe ScoresHelper, type: :helper do
+  describe "#split_smd_parts" do
+    include ActiveRecord::Assertions::QueryAssertions
+
+    def part(suffix)
+      build(:score, :smd, title: "March - #{suffix}")
+    end
+
+    it "recognizes score suffixes without treating every Full or Conductor prefix as a score" do
+      scores = [part("Score"), part("FULL SCORE"), part("Conductor Score"), part("Conductor Score (Full Score)")]
+      others = [part("Full Performance"), part("Conductor"), part("Conductor Notes"), part("Piano/Conductor"),
+                part("Percussion Score"), part("Full Score - Violin 1"), part("Full Score – Flute")]
+
+      links, remaining = helper.split_smd_parts(others + scores)
+
+      expect(links).to eq(scores.zip(["Score", "Full score", "Conductor’s score", "Conductor’s score (full score)"]))
+      expect(remaining).to eq(others)
+    end
+
+    it "preserves the distinguishing qualifier on each full score in either language" do
+      scores = [part("Full Score (SATB)"), part("FULL SCORE (Level 2)"), part("Suite – Finale - Full Score (Mvmt. IV)")]
+
+      links, = helper.split_smd_parts(scores)
+      expect(links.map(&:last)).to eq(["Full score (SATB)", "Full score (Level 2)", "Full score (Mvmt. IV)"])
+      I18n.with_locale(:de) do
+        links, = helper.split_smd_parts(scores)
+        expect(links.map(&:last)).to eq(["Gesamtpartitur (SATB)", "Gesamtpartitur (Level 2)", "Gesamtpartitur (Mvmt. IV)"])
+      end
+    end
+
+    it "keeps all variants of a repeated label in the original list in both languages" do
+      qualified = part("Full Score (SATB)")
+      parts = [part("Conductor Score"), part("Bass"), qualified, part("Conductor’s Score"),
+               part("Score & Parts"), part("Full Score and Parts")]
+
+      %i[en de].each do |locale|
+        links, remaining = I18n.with_locale(locale) { helper.split_smd_parts(parts) }
+        expect(links.map(&:first)).to eq([qualified])
+        expect(remaining).to eq(parts - [qualified])
+      end
+    end
+
+    it "renders the entire navigation from one sibling query even with ambiguous editions" do
+      current = create(:score, :smd, title: "March - Flute", group_key: "march")
+      2.times { create(:score, :smd, title: "March", group_key: "march") }
+      create(:score, :smd, title: "March - Full Score", group_key: "march")
+      (1..9).each { |n| create(:score, :smd, title: "March - Violin #{n}", group_key: "march") }
+
+      assert_queries_count(1) do
+        ScoresController.render(partial: "scores/grouped_parts", locals: { score: current })
+      end
+    end
+
+    it "names only the contents explicitly stated in the suffix" do
+      full = part("Full Score & Parts")
+      set = part("Set of Parts")
+      drums = part("Drum Set")
+
+      links, remaining = helper.split_smd_parts([full, set, drums])
+      expect(links).to eq([[full, "Score and parts"], [set, "Set of parts"]])
+      expect(remaining).to eq([drums])
+      I18n.with_locale(:de) do
+        links, = helper.split_smd_parts([part("Score and Parts"), set])
+        expect(links.map(&:last)).to eq(["Partitur und Stimmen", "Stimmensatz"])
+      end
+    end
+  end
+
   describe '#format_score_price' do
     let(:score) { build(:score, :smd) }
 
