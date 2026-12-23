@@ -72,11 +72,32 @@ RSpec.describe StrettaRefreshJob do
       expect(score.stretta_metadata).not_to have_key("vendor")
     end
 
-    it "does not change sitemap freshness on an identical re-import after refresh" do
-      updated = node.merge(ismn: { value: "new-identifier" })
+    it "patches the minimum and tiers independently and clears only explicitly removed values" do
+      original = score.stretta_metadata
+      tiers = [{ "amount" => 20, "price" => "0.99" }]
+      refresh(node.merge(minQuantity: { value: "10" }, bulkPrices: { value: tiers.to_json }))
+      expect(score.stretta_metadata).to eq(original.merge("minquantity" => "10", "bulk_prices" => tiers))
+
+      refresh(node.merge(minQuantity: { value: "20" }))
+      expect(score.stretta_metadata).to eq(original.merge("minquantity" => "20", "bulk_prices" => tiers))
+      replacement = [{ "amount" => 15, "price" => 0.95 }]
+      refresh(node.merge(bulkPrices: { value: replacement.to_json }))
+      expect(score.stretta_metadata).to eq(original.merge("minquantity" => "20", "bulk_prices" => replacement))
+      expect { refresh(node) }.not_to change { score.stretta_metadata }
+
+      refresh(node.merge(bulkPrices: { value: "[]" }))
+      expect(score.stretta_metadata).to eq(original.merge("minquantity" => "20"))
+      refresh(node.merge(minQuantity: nil))
+      expect(score.stretta_metadata).to eq(original)
+    end
+
+    it "does not change sitemap freshness on an identical refresh or re-import" do
+      updated = node.merge(ismn: { value: "new-identifier" }, minQuantity: { value: "20" },
+                           bulkPrices: { value: [{ amount: 20, price: 0.99 }].to_json })
       refresh(updated)
       product = Stretta::Product.from_graphql(updated.deep_stringify_keys)
       travel_to(1.day.from_now) do
+        expect { refresh(updated) }.not_to change { score.updated_at }
         expect { Stretta::Importer.new.import([product]) }.not_to change { score.reload.updated_at }
       end
     end

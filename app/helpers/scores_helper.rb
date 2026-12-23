@@ -80,8 +80,14 @@ module ScoresHelper
   end
 
   # Buy CTA label: price-qualified when known, plain "view" otherwise.
-  def buy_cta_label(score)
+  def buy_cta_label(score, minimum: nil)
     return nil unless score.commercial?
+    if minimum
+      return t("score.view_on_stretta") unless minimum[:total]
+
+      return t("score.buy_minimum_on_stretta", total: minimum[:total])
+    end
+
     price = format_score_price(score)
     price ? t("score.buy_on_#{score.source}", price: price) : t("score.view_on_#{score.source}")
   end
@@ -96,10 +102,11 @@ module ScoresHelper
   # Format price with optional sale display
   # Returns nil or { current:, original?: } hash
   def format_score_price_with_sale(score)
-    current = format_score_price(score)
+    unit_price = order_unit_price(score)
+    current = format_price(unit_price, score.price_currency)
     return nil unless current
 
-    if score_on_sale?(score)
+    if score_on_sale?(score) && score.display_original_price > unit_price
       { current: current, original: format_price(score.display_original_price, score.price_currency) }
     else
       { current: current }
@@ -127,11 +134,24 @@ module ScoresHelper
   # €2.30 with a minimum of 10, so the real basket is €23.00. Showing the unit
   # price alone understates by that factor, and a schema.org Offer that disagrees
   # with the checkout can devalue structured data site-wide.
-  def minimum_order(score)
-    quantity = score.stretta_metadata&.dig("minquantity").to_i
-    return nil unless quantity > 1 && score.display_price
+  def minimum_order(score, unit_price: order_unit_price(score))
+    quantity = minimum_quantity(score)
+    return unless quantity
 
-    { quantity: quantity, total: format_price(score.display_price * quantity, score.price_currency) }
+    return { quantity: quantity, total: nil } unless unit_price
+
+    options = I18n.locale == :de ? { format: "%n %u", separator: ",", delimiter: "." } : {}
+    total = number_to_currency(unit_price * quantity, unit: CURRENCY_SYMBOLS.fetch(score.price_currency), **options)
+    { quantity: quantity, total: total }
+  end
+
+  # Each threshold sets the price for every copy, starting at that quantity.
+  def order_unit_price(score, tiers: bulk_prices(score))
+    quantity = minimum_quantity(score)
+    return score.display_price unless quantity
+
+    threshold = tiers.keys.reverse_each.find { |amount| amount <= quantity }
+    tiers.fetch(threshold, score.display_price)
   end
 
   # The line under an edition's title: what tells two editions of one work apart,
@@ -141,13 +161,25 @@ module ScoresHelper
     edition.smd_category.presence || edition.instruments.presence || edition.brand
   end
 
-  # [{ amount:, price: }] — Stretta's volume tiers, 0.9% of rows.
   def bulk_prices(score)
-    Array(score.stretta_metadata&.dig("bulk_prices")).filter_map do |tier|
-      amount = tier["amount"].to_i
-      price = format_price(tier["price"], score.price_currency)
-      { amount: amount, price: price } if amount.positive? && price
+    tiers = stretta_order_metadata(score)&.dig("bulk_prices")
+    return {} unless tiers.is_a?(Array)
+
+    prices = Hash.new { |hash, amount| hash[amount] = Set.new }
+    tiers.each do |tier|
+      next unless tier.is_a?(Hash)
+
+      amount = order_quantity(tier["amount"])
+      value = tier["price"].to_s
+      next unless amount && value.match?(/\A\d+(?:\.\d+)?\z/)
+
+      # Round per copy before comparing duplicate prices or multiplying.
+      price = BigDecimal(value).round(2)
+      prices[amount] << price if price.positive? && price.to_f.finite?
     end
+
+    # Keep a conflicting threshold as nil: it still supersedes lower prices.
+    prices.sort.to_h { |amount, values| [amount, values.one? ? values.first : nil] }
   end
 
   # ─────────────────────────────────────────────────────────────────
@@ -449,7 +481,7 @@ module ScoresHelper
     price_data = format_score_price_with_sale(score)
     return nil unless price_data
 
-    { label: t("score.price"), price: price_data }
+    { label: minimum_quantity(score) ? t("score.unit_price") : t("score.price"), price: price_data }
   end
 
   # The ensemble hub is otherwise reachable only via /ensembles, which left the
@@ -700,9 +732,12 @@ module ScoresHelper
       # Merchant listings require "image" on every Product page, so this can't be conditional.
       data["image"] = score.thumbnail.presence || "#{request.base_url}/og-image.png"
       data["brand"] = { "@type" => "Brand", "name" => score.brand } if score.brand.present?
+    end
+
+    if commercial && (unit_price = order_unit_price(score))
       offer = {
         "@type" => "Offer",
-        "price" => format("%.2f", score.display_price),
+        "price" => format("%.2f", unit_price),
         "priceCurrency" => score.price_currency,
         "availability" => "https://schema.org/InStock",
         "url" => request.original_url,
@@ -710,9 +745,9 @@ module ScoresHelper
       }
       # Without eligibleQuantity the page advertises the unit price while checkout
       # charges the bundle — a price mismatch Google can hold against the whole site.
-      if (minimum = minimum_order(score))
+      if (quantity = minimum_quantity(score))
         offer["eligibleQuantity"] = {
-          "@type" => "QuantitativeValue", "minValue" => minimum[:quantity], "unitCode" => "EA"
+          "@type" => "QuantitativeValue", "minValue" => quantity, "unitCode" => "EA"
         }
       end
       data["offers"] = offer
@@ -807,6 +842,24 @@ module ScoresHelper
   end
 
   private
+
+  def stretta_order_metadata(score)
+    score.stretta_metadata if score.stretta? && score.stretta_metadata.is_a?(Hash)
+  end
+
+  def order_quantity(value)
+    return unless value.to_s.match?(/\A\d+(?:\.0+)?\z/)
+
+    quantity = value.to_i
+    quantity if quantity.positive?
+  end
+
+  def minimum_quantity(score)
+    return unless score.display_price&.positive?
+
+    quantity = order_quantity(stretta_order_metadata(score)&.dig("minquantity"))
+    quantity if quantity && quantity > 1
+  end
 
   def breadcrumb_item(position, name, url)
     {

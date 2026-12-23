@@ -11,8 +11,8 @@ module Stretta
     ROLE_KEYS = %i[role name slug bio].freeze
     SEARCH_FIELDS = %i[description content preview_pdfs].freeze
     TEXT_FIELDS = %w[title subtitle itemtype instrument description content].freeze
-    METAFIELDS = { order_no: "orderNo", difficulty: "difficulty", ismn: "ismn", isbn: "isbn" }.freeze
-    REFRESH_FIELDS = (TEXT_FIELDS.map(&:to_sym) + METAFIELDS.keys + %i[authors vendor product_type preview_pdfs]).freeze
+    METAFIELDS = { order_no: "orderNo", difficulty: "difficulty", ismn: "ismn", isbn: "isbn", minquantity: "minQuantity" }.freeze
+    REFRESH_FIELDS = (TEXT_FIELDS.map(&:to_sym) + METAFIELDS.keys + %i[authors vendor product_type preview_pdfs bulk_prices]).freeze
 
     def self.from_graphql(node, verify_metadata: false)
       texts = metadata_value(node, "texts", Hash, verify_metadata) || {}
@@ -32,9 +32,7 @@ module Stretta
         compare_at_price: node.dig("compareAtPriceRange", "minVariantPrice", "amount")&.to_f,
 
         languages: texts["languages"],
-        minquantity: value(node, "minQuantity"),
         pages: parse_json(value(node, "pages")),
-        bulk_prices: parse_json(value(node, "bulkPrices")),
         slugs: parse_json(value(node, "slugs")),
         facets: parse_json(value(node, "facets")),
         preview_pdfs: preview_pdfs,
@@ -53,6 +51,7 @@ module Stretta
       end
       raise Client::Error, "invalid publisher metadata" if verify && !fields.values.compact.all?(String)
 
+      fields[:bulk_prices] = metadata_value(node, "bulkPrices", Array, verify) if node.key?("bulkPrices")
       fields[:authors] = authors(texts["authors"], verify)
       fields
     end
@@ -83,6 +82,8 @@ module Stretta
 
     def self.metadata_value(node, key, type, verify)
       field = node[key]
+      return if key == "bulkPrices" && field.is_a?(Hash) && field["value"] == ""
+
       parsed = parse_json(field["value"]) if field.is_a?(Hash) && field["value"].is_a?(String)
       if verify && (!node.key?(key) || (!field.nil? && !parsed.is_a?(type)))
         raise Client::Error, "invalid #{key} metafield"

@@ -473,42 +473,82 @@
   text-align: center;
 }
 
-/* Minimum-order notice: the unit price is not what the basket costs */
+/* Keep the basket total readable even with a long localized amount. */
+.dl-btn--buy[aria-describedby] {
+  min-height: 44px;
+  height: auto;
+  text-align: center;
+  line-height: 1.25;
+}
+
+.dl-btn--buy[aria-describedby] .dl-label {
+  white-space: normal;
+  text-wrap: balance;
+  overflow: visible;
+}
+
+@media (max-width: 360px) {
+  .dl-btn--buy[aria-describedby] {
+    padding-inline: 6px;
+    font-size: 13px;
+    letter-spacing: normal;
+  }
+}
+
 .dl-hint--warn {
+  margin-top: 6px;
+  font-size: 12px;
   font-style: normal;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-text);
 }
 
 /* Volume pricing tiers */
-.dl-bulk {
-  width: 100%;
-  margin-top: 10px;
-  font-size: 11px;
-  border-collapse: collapse;
+.dl-tiers {
+  align-self: center;
+  max-width: 100%;
+  font-size: 14px;
+  text-align: center;
 }
 
-.dl-bulk caption {
-  padding-bottom: 4px;
-  font-weight: 600;
+.dl-tiers summary {
+  width: fit-content;
+  margin-inline: auto;
+  padding: 11px 6px;
+  line-height: 22px;
+  cursor: pointer;
   color: var(--color-text-muted);
-  text-align: left;
+}
+
+.dl-tiers summary:focus-visible {
+  outline-offset: -2px;
+}
+
+.dl-bulk {
+  margin-inline: auto;
+  border-collapse: collapse;
 }
 
 .dl-bulk th,
 .dl-bulk td {
   padding: 2px 0;
   font-weight: 500;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.dl-bulk thead th {
   color: var(--color-text-muted);
 }
 
-.dl-bulk th {
-  text-align: left;
+.dl-bulk tr > :last-child {
+  padding-left: 1.5rem;
+  text-align: right;
 }
 
-.dl-bulk td {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
+.dl-tiers + .dl-hint,
+.dl-hint--warn + .dl-hint {
+  margin-top: 0;
 }
 
 /* Commercial/external buy button - teal to distinguish from free downloads */
