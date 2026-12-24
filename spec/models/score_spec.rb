@@ -333,6 +333,13 @@ RSpec.describe Score do
       end
     end
 
+    it "uses the grade index for beginner piano without materializing the instrument FTS list" do
+      scope = Score.instrument_difficulty_hub("Piano", "beginner")
+      plan = query_plan { scope.deduplicate_arrangements.order_by_popularity.limit(31).load }
+      expect(plan).to include("index_scores_on_pedagogical_grade")
+      expect(plan).not_to include("scores_instruments_fts")
+    end
+
     it "reads the first popular cards of broad periods in views index order" do
       %w[Romantic Modern].each do |period|
         cards = Score.active.by_period(period).order_by_popularity(unfiltered_period: period).deduplicate_arrangements

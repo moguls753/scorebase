@@ -478,6 +478,17 @@ class Score < ApplicationRecord
     matched.where(instruments_without(decoys).matches("%#{needle}%"))
   }
 
+  def self.instrument_difficulty_hub(instrument, difficulty)
+    # Beginner is narrow; piano and voice have very large FTS hit lists.
+    # Keep deleted_at outside the ID subquery so SQLite starts with the grade index.
+    if difficulty == "beginner" || %w[piano voice].include?(instrument.downcase)
+      matches = by_difficulty(difficulty).where(hub_instrument_predicate(instrument))
+      active.where(id: matches.select(:id))
+    else
+      active.by_instrument(instrument).by_difficulty(difficulty)
+    end
+  end
+
   # On a narrow hub, test its rows rather than materializing every catalogue-wide FTS hit.
   # The trigram query ANDs individual words, not necessarily adjacent or in order.
   def self.hub_instrument_predicate(instrument)

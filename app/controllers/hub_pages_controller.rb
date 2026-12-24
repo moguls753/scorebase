@@ -284,7 +284,7 @@ class HubPagesController < ApplicationController
     not_found unless @difficulty_name
 
     # Base scope for this instrument + difficulty
-    base_scope = Score.active.by_instrument(@instrument_name).by_difficulty(@difficulty_slug)
+    base_scope = Score.instrument_difficulty_hub(@instrument_name, @difficulty_slug)
 
     # Apply filters
     filtered_scope = base_scope

@@ -250,7 +250,7 @@ class HubDataBuilder
 
     # Get count for instrument + difficulty combination
     def instrument_difficulty_count(instrument_name, difficulty_slug)
-      Score.active.by_instrument(instrument_name).by_difficulty(difficulty_slug).count
+      Score.instrument_difficulty_hub(instrument_name, difficulty_slug).count
     end
 
     private

@@ -207,9 +207,7 @@ SitemapGenerator::Sitemap.create do
   difficulties = HubDataBuilder::DIFFICULTY_ORDER
   instruments.each do |instrument_item|
     difficulties.each do |difficulty_slug|
-      scope = Score.active.by_instrument(instrument_item[:name])
-                   .by_difficulty(difficulty_slug)
-                   .deduplicate_arrangements
+      scope = Score.instrument_difficulty_hub(instrument_item[:name], difficulty_slug).deduplicate_arrangements
       next if scope.count < threshold
 
       last = hub_lastmod.call(scope)
