@@ -1,0 +1,18 @@
+<%# locals: (score:, alternatives:) %>
+<nav aria-labelledby="smd-choral-voicings">
+  <h2 class="score-tags-header" id="smd-choral-voicings"><%= t("score.choral_voicings") %></h2>
+  <div class="score-tags-list">
+    <% [score, *alternatives].each do |edition| %>
+      <% category = edition.smd_category %>
+      <% label = translate_hub_name(:ensembles, name: category, slug: category.parameterize) %>
+      <% if edition == score %>
+        <strong class="mm-badge mm-badge--instrument mm-badge--current min-h-11 sm:min-h-8" aria-current="page">
+          <span aria-hidden="true" class="mr-1">✓</span><%= label %>
+        </strong>
+      <% else %>
+        <%= link_to label, score_path(edition), class: "mm-badge mm-badge--instrument min-h-11 sm:min-h-8 hover:border-[var(--color-accent)]",
+              data: { turbo_prefetch: false } %>
+      <% end %>
+    <% end %>
+  </div>
+</nav>

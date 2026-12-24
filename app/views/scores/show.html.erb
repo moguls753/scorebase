@@ -78,6 +78,10 @@
           </div>
         <% end %>
 
+        <% if @choral_voicings.present? %>
+          <%= render "scores/smd_choral_voicings", score: @score, alternatives: @choral_voicings %>
+        <% end %>
+
         <%# 1b. PARTNER EDITIONS - commercial matches for free scores %>
         <% unless @score.commercial? %>
           <%= render "scores/partner_editions", score: @score %>
