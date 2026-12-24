@@ -35,6 +35,18 @@ RSpec.describe "Score download actions", type: :request do
     end
   end
 
+  it "does not infer a tier price from an invalid minimum" do
+    prices = [{ "amount" => 1, "price" => 0.99 }, { "amount" => 6, "price" => 0.85 }]
+    score = create(:score, :stretta, price_eur: 1.35, stretta_metadata: { "minquantity" => "6x", "bulk_prices" => prices })
+    page = score_page(score, :en)
+
+    expect(product_for(page)).not_to have_key("offers")
+    expect(page.css(".score-fact-price, .dl-tiers, .dl-hint--warn")).to be_empty
+    each_placement(page) do |area|
+      expect(area.at_css(".dl-btn--buy").text.strip).to eq("View on Stretta")
+    end
+  end
+
   it "keeps the existing edition link on a free score separate from the edition's own order box" do
     free = create(:score, :pdmx)
     edition = create(:score, :stretta, price_eur: 1.35, stretta_metadata: { "minquantity" => 6 })
@@ -100,7 +112,7 @@ RSpec.describe "Score download actions", type: :request do
         fact = page.at_css(".score-fact-price")
         expect(fact.text.strip).to eq(locale == :de ? "1,35 €" : "€1.35")
         expect(fact.parent.at_css(".score-fact-label").text).to eq(locale == :de ? "Stückpreis" : "Price per copy")
-        expect(offer_for(page)).to include("price" => "1.35", "eligibleQuantity" => include("minValue" => 6, "unitCode" => "EA"))
+        expect(offer_for(page)).to include("price" => "1.35", "eligibleQuantity" => include("minValue" => 6, "maxValue" => 11, "unitCode" => "EA"))
         each_placement(page) do |area, placement|
           expect(area.css("details .dl-btn--buy, details .dl-hint")).to be_empty
           expect(area.css("details:not([open]) .dl-bulk td").map(&:text)).to eq([locale == :de ? "1,05 €" : "€1.05"])
@@ -207,14 +219,27 @@ RSpec.describe "Score download actions", type: :request do
         end
       end
 
-      it "keeps the effective tier when earlier or unreached thresholds conflict" do
+      it "bounds the effective tier at a conflict and resumes only at the next unambiguous threshold" do
         prices = tiers + [5, 15].flat_map { |amount| [0.8, 0.9].map { |price| { "amount" => amount, "price" => price } } }
+        prices.unshift("amount" => 20, "price" => 0.75)
         score = create(:score, :stretta, price_eur: 1.35, stretta_metadata: { "minquantity" => 12, "bulk_prices" => prices })
         page = score_page(score, locale)
-        expect(offer_for(page)["price"]).to eq("1.05")
+        expect(offer_for(page)).to include("price" => "1.05", "eligibleQuantity" => include("minValue" => 12, "maxValue" => 14))
         each_placement(page) do |area|
           expect(area.at_css(".dl-btn--buy").text).to include(locale == :de ? "12,60 € gesamt" : "€12.60 total")
-          expect(area.css(".dl-bulk td").map(&:text)).to eq([locale == :de ? "1,05 €" : "€1.05"])
+          expect(area.at_css(".dl-hint--warn").text.strip).to eq(locale == :de ? "Mind. 12 Stück" : "Min. 12 copies")
+          rows = area.css(".dl-bulk tbody tr").map { |row| row.text.squish }
+          expect(rows).to eq(locale == :de ? ["12–14 Stück 1,05 €", "ab 20 Stück 0,75 €"] : ["12–14 copies €1.05", "from 20 copies €0.75"])
+        end
+      end
+
+      it "starts the bounded price at the order minimum even when the tier starts earlier" do
+        prices = [{ "amount" => 10, "price" => 1.05 }, { "amount" => 13, "price" => 0.8 }, { "amount" => 13, "price" => 0.9 }]
+        score = create(:score, :stretta, price_eur: 1.35, stretta_metadata: { "minquantity" => 12, "bulk_prices" => prices })
+        page = score_page(score, locale)
+        expect(offer_for(page)).to include("price" => "1.05", "eligibleQuantity" => include("minValue" => 12, "maxValue" => 12))
+        each_placement(page) do |area|
+          expect(area.at_css(".dl-bulk tbody").text.squish).to eq(locale == :de ? "12 Stück 1,05 €" : "12 copies €1.05")
         end
       end
 
@@ -239,6 +264,47 @@ RSpec.describe "Score download actions", type: :request do
         end
       end
 
+      [nil, "1"].each do |minimum|
+        it "prices one copy at its tier without adding a #{minimum.inspect} minimum" do
+          prices = [{ "amount" => 1, "price" => 0.99 }]
+          score = create(:score, :stretta, price_eur: 1.35, stretta_metadata: { "minquantity" => minimum, "bulk_prices" => prices }.compact)
+          page = score_page(score, locale)
+          price = locale == :de ? "0,99 €" : "€0.99"
+          expect(page.at_css(".score-fact-price").text.strip).to eq(price)
+          expect(offer_for(page)["price"]).to eq("0.99")
+          expect(offer_for(page)).not_to have_key("eligibleQuantity")
+          each_placement(page) do |area|
+            expect(area.at_css(".dl-btn--buy").text.strip).to eq(locale == :de ? "Bei Stretta kaufen — 0,99 €" : "Buy on Stretta — €0.99")
+            expect(area.css(".dl-hint--warn")).to be_empty
+            expect(area.at_css(".dl-bulk tbody th").text).to eq(locale == :de ? "ab 1 Stück" : "from 1 copy")
+            expect(area.at_css(".dl-bulk td").text).to eq(price)
+          end
+        end
+
+        it "withholds a conflicting first price with minimum #{minimum.inspect} instead of quoting the base price" do
+          prices = [0.99, 1.05].map { |price| { "amount" => 1, "price" => price } }
+          score = create(:score, :stretta, price_eur: 1.35, stretta_metadata: { "minquantity" => minimum, "bulk_prices" => prices }.compact)
+          page = score_page(score, locale)
+          expect(page.css(".score-fact-price, .dl-tiers, .dl-hint--warn")).to be_empty
+          expect(product_for(page)).not_to have_key("offers")
+          each_placement(page) do |area|
+            expect(area.at_css(".dl-btn--buy").text.strip).to eq(locale == :de ? "Bei Stretta ansehen" : "View on Stretta")
+          end
+        end
+      end
+
+      it "limits the base price to the first copy before a conflict without inventing a minimum" do
+        prices = [0.95, 1.05].map { |price| { "amount" => 2, "price" => price } }
+        score = create(:score, :stretta, price_eur: 1.35, stretta_metadata: { "bulk_prices" => prices })
+        page = score_page(score, locale)
+        expect(offer_for(page).fetch("eligibleQuantity")).to eq("@type" => "QuantitativeValue", "maxValue" => 1, "unitCode" => "EA")
+        each_placement(page) do |area|
+          expect(area.at_css(".dl-btn--buy").text.strip).to eq(buy_label)
+          expect(area.css(".dl-hint--warn")).to be_empty
+          expect(area.at_css(".dl-bulk tbody").text.squish).to eq(locale == :de ? "1 Stück 1,35 €" : "1 copy €1.35")
+        end
+      end
+
       it "keeps a single copy at its listed price" do
         score = create(:score, :stretta, price_eur: 1.35, stretta_metadata: { "minquantity" => 1 })
         page = score_page(score, locale)
@@ -253,8 +319,11 @@ RSpec.describe "Score download actions", type: :request do
 
       [nil, 0, -1].each do |price|
         it "omits an incomplete minimum and uses the view link for a #{price.inspect} price" do
-          score = create(:score, :stretta, price_eur: price, stretta_metadata: metadata)
-          each_placement(score_page(score, locale)) do |area|
+          prices = [{ "amount" => 1, "price" => 0.99 }]
+          score = create(:score, :stretta, price_eur: price, stretta_metadata: metadata.merge("bulk_prices" => prices))
+          page = score_page(score, locale)
+          expect(page.css(".score-fact-price")).to be_empty
+          each_placement(page) do |area|
             expect(area.at_css(".dl-btn--buy").text.strip).to eq(locale == :de ? "Bei Stretta ansehen" : "View on Stretta")
             expect(area.css(".dl-hint--warn, .dl-tiers")).to be_empty
           end

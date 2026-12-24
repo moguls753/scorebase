@@ -2,9 +2,8 @@
 
 # Which partner editions a free score should offer (docs/stretta-import-plan.md §13).
 #
-# The rule: never two buy boxes for the same work. What decides which partner wins
-# a contested work is the fit to *this* score's scoring, not which partner exists —
-# equal fit keeps SMD, which carries the richer metadata.
+# Never two buy boxes for the same work. Compare purchasable editions first,
+# then instrumentation, using the reader's locale only to break ties.
 class PartnerEditions
   Result = Data.define(:smd, :stretta)
 
@@ -25,26 +24,33 @@ class PartnerEditions
   private
 
   def resolve(smd, stretta)
-    rivals = smd.index_by { |edition| MusicText.normalize(edition.title) }
-    beaten = Set.new
+    smd_by_title = by_title(smd)
+    by_title(stretta).each do |title, stretta_editions|
+      smd_editions = smd_by_title[title]
+      next unless smd_editions
 
-    kept = stretta.select do |edition|
-      rival = rivals[MusicText.normalize(edition.title)]
-      next true if rival.nil?
-      next false unless stretta_wins?(edition, rival)
-
-      beaten << rival.id
-      true
+      if stretta_wins?(stretta_editions, smd_editions)
+        smd -= smd_editions
+      else
+        stretta -= stretta_editions
+      end
     end
 
-    Result.new(smd: smd.reject { |edition| beaten.include?(edition.id) }, stretta: kept)
+    Result.new(smd: smd, stretta: stretta)
   end
 
-  # Scoring first: an edition for the wrong instrument is no use however close the
-  # shop. Only where both fit equally does the locale decide.
-  def stretta_wins?(edition, rival)
-    stretta_fits = fits?(SmdMatchFinder.instrument_family(edition.instruments))
-    smd_fits = fits?(SmdMatchFinder.smd_family(rival.main_instrument))
+  def by_title(editions)
+    editions.group_by { |edition| MusicText.normalize(edition.title) }
+  end
+
+  def stretta_wins?(stretta, smd)
+    available_stretta = stretta.select(&:recommendable_purchase_target?)
+    available_smd = smd.select(&:recommendable_purchase_target?)
+    return true if available_stretta.any? && available_smd.empty?
+    return false if available_smd.any? && available_stretta.empty?
+
+    stretta_fits = (available_stretta.presence || stretta).any? { |edition| fits?(SmdMatchFinder.instrument_family(edition.instruments)) }
+    smd_fits = (available_smd.presence || smd).any? { |edition| fits?(SmdMatchFinder.smd_family(edition.main_instrument)) }
     return stretta_fits if stretta_fits != smd_fits
 
     german_locale?

@@ -744,6 +744,17 @@ class Score < ApplicationRecord
     Score.active.where(group_key: group_key).where.not(id: id).order(:title)
   end
 
+  # Select among the visible siblings, not the current page or the search representative.
+  # Repeated scores stay together before the instruments; repeated bare titles stay neutral.
+  def grouped_part_links
+    parts = grouped_parts.to_a
+    roles = smd? ? parts.map(&:smd_part_role) : []
+    counts = roles.tally
+    main, remaining = parts.zip(roles).partition { |_, role| role && role.kind != :audio && counts[role] == 1 }
+    scores, others = remaining.partition { |_, role| role&.score? }
+    [main, scores + others]
+  end
+
   # Check if this score has other parts in its group
   def has_grouped_parts?
     group_key.present? && grouped_parts.exists?
@@ -799,12 +810,69 @@ class Score < ApplicationRecord
   # itemtype ("Einzelstimme Trompete 1") — without the second branch every chip on
   # a Stretta set reads the same generic label.
   def part_name
-    return title.rpartition(" - ").last if title&.include?(" - ")
+    suffix = part_suffix
+    return suffix if smd? || suffix
 
     itemtype = stretta_metadata&.dig("itemtype").presence
     return itemtype if itemtype
 
     I18n.t("score.set_label", default: "Set") if group_key.present?
+  end
+
+  SmdPartRole = Data.define(:kind, :qualifier) do
+    def score?
+      %i[score full_score conductor_score conductor_full_score score_and_parts].include?(kind)
+    end
+  end
+
+  # Only an explicit suffix identifies a score. A bare title is an edition, not
+  # proof of a set. An audio category vetoes either claim; other parts keep their names.
+  def smd_part_role
+    return unless smd? && title.present?
+
+    kind = case part_suffix&.squish
+    when nil then :edition
+    when /\AScore\z/i then :score
+    when /\AFull Score(?: \(([^()]+)\))?\z/i
+      qualifier = Regexp.last_match(1)&.strip
+      return if qualifier == ""
+      :full_score
+    when /\AConductor(?:['’]s)? Score\z/i then :conductor_score
+    when /\AConductor Score \(Full Score\)\z/i then :conductor_full_score
+    # A title refresh can precede regrouping, so retain explicit pack labels in the interim.
+    when /\A(?:Full )?Score (?:and|&) Parts\z/i then :score_and_parts
+    when /\ASet of Parts\z/i then :set_of_parts
+    end
+    return unless kind
+    return SmdPartRole.new(:audio, nil) if smd_category&.match?(/audio/i)
+
+    SmdPartRole.new(kind, qualifier)
+  end
+
+  # Instrument family patterns for grouping parts
+  # Order matters: more specific patterns first
+  INSTRUMENT_FAMILIES = {
+    "Brass" => /trumpet|trombone|horn|tuba|euphonium|cornet|flugelhorn|baritone(?! sax)/i,
+    "Woodwinds" => /flute|clarinet|oboe|bassoon|sax|piccolo|recorder/i,
+    "Strings" => /violin|viola|cello|bass(?! clar)|harp|string|fiddle/i,
+    "Percussion" => /percussion|drums?|timpani|mallet|vibes|bell|chime|xylophone|marimba|glock|conga|bongo|tambourine|triangle|cymbal|snare|tom|shaker|cabasa/i,
+    "Keys" => /piano|keyboard|organ|synth|celesta/i,
+    "Guitar" => /guitar|banjo|mandolin|ukulele|dobro/i,
+    "Vocal" => /voice|vocal|soprano|alto|tenor|choir|chorus|satb|ssab|ssaa|sab|ssa|ttbb|tb\b/i
+  }.freeze
+
+  def part_family(role)
+    return role.score? ? "Score" : "Other" if role
+
+    name = part_name
+    return "Other" if name.blank?
+    # Keep Stretta's broad score prefix, but not for SMD's "Full Performance" and similar titles.
+    return smd? ? "Other" : "Score" if name.match?(/^(full|conductor|score)/i)
+
+    INSTRUMENT_FAMILIES.each do |family, pattern|
+      return family if name.match?(pattern)
+    end
+    "Other"
   end
 
   # Count all active siblings, including hidden parts outside the page's filters.
@@ -1099,6 +1167,10 @@ class Score < ApplicationRecord
   end
 
   private
+
+  def part_suffix
+    title.rpartition(" - ").last if title&.include?(" - ")
+  end
 
   # A manual edit has no known inputs. Regeneration explicitly assigns the
   # fingerprint even when those inputs (and therefore the digest) are unchanged.

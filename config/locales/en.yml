@@ -322,7 +322,13 @@ en:
     show_bulk_prices: "Show volume pricing"
     hide_bulk_prices: "Hide volume pricing"
     bulk_prices: "Volume pricing"
-    bulk_price_row: "from %{amount} copies"
+    bulk_price_row:
+      one: "from 1 copy"
+      other: "from %{count} copies"
+    bulk_price_exact:
+      one: "1 copy"
+      other: "%{count} copies"
+    bulk_price_range: "%{first}–%{last} copies"
     price_incl_vat: "incl. VAT"
     brand: "Publisher"
     arrangement: "Arrangement"
@@ -344,6 +350,7 @@ en:
       score_and_parts: "Score and parts"
       set_of_parts: "Set of parts"
       families:
+        score: "Scores"
         brass: "Brass"
         woodwinds: "Woodwinds"
         strings: "Strings"

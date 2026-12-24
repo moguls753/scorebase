@@ -34,9 +34,17 @@ RSpec.describe "HubPages" do
       expect(doc.at_css('meta[property="og:description"]')["content"]).to eq(description)
     end
 
-    it "uses the German difficulty label alongside the score count" do
-      get "/de/piano/beginner"
-      expect(Nokogiri::HTML(response.body).at_css(".hero-subtitle").text).to include("Anfänger")
+    [
+      ["/piano/beginner", "Beginner Piano Sheet Music", "Beginner"],
+      ["/de/piano/beginner", "Noten für Klavier — Anfänger", "Anfänger"]
+    ].each do |path, title, level|
+      it "uses the localized title as the heading and labels the score count on #{path}" do
+        get path
+        doc = Nokogiri::HTML(response.body)
+        expect(doc.at_css("title").text).to eq(title)
+        expect(doc.at_css(".hub-hero h1").text.strip).to eq(title)
+        expect(doc.at_css(".hero-subtitle").text).to include(level)
+      end
     end
 
     [

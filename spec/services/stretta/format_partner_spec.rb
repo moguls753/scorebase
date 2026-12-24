@@ -11,6 +11,45 @@ RSpec.describe Stretta::FormatPartner do
     expect(described_class.for(download)&.alternative).to be_nil
   end
 
+  def update_edition(score, **fields)
+    metadata = score.stretta_metadata.merge(fields.stringify_keys)
+    product = metadata.deep_symbolize_keys.merge(title: metadata.fetch("raw_title"))
+    score.update!(title: product[:title], group_key: Stretta::Grouping.key(product), stretta_metadata: metadata)
+  end
+
+  it "rebuilds the opposite key even when publisher metadata contains a separator" do
+    paper = create(:stretta_edition, brand: "Press A | B")
+    file = create(:stretta_edition, brand: paper.brand, product_type: "dl_marcreift")
+    expect(described_class.for(paper).alternative).to eq(file)
+    expect(described_class.for(file).alternative).to eq(paper)
+  end
+
+  %i[raw_title subtitle].each do |field|
+    it "distinguishes accidentals lost from the grouped #{field}" do
+      update_edition(printed, field => "Suite in F")
+      update_edition(download, field => "Suite in F♯")
+      expect_no_pair
+    end
+  end
+
+  it "distinguishes a changed credit name even when its slug is unchanged" do
+    update_edition(printed, authors: [{ role: "author", name: "Duo F", slug: "duo-f" }])
+    update_edition(download, authors: [{ role: "author", name: "Duo F♭", slug: "duo-f" }])
+    expect_no_pair
+  end
+
+  it "ignores credit order and title capitalization, but not swapped roles" do
+    composer = { role: "author", name: "A Composer" }
+    arranger = { role: "arranger", name: "An Arranger" }
+    update_edition(printed, authors: [composer, arranger])
+    update_edition(download, raw_title: "Test suite", authors: [arranger, composer])
+    expect(described_class.for(printed).alternative).to eq(download)
+    expect(described_class.for(download).alternative).to eq(printed)
+
+    update_edition(download, authors: [arranger.merge(role: "author"), composer.merge(role: "arranger")])
+    expect_no_pair
+  end
+
   it "pairs both ways even when the publisher has no order stem" do
     expect(printed.group_key).to end_with("|print|")
     expect(download.group_key).to end_with("|download|")
@@ -144,6 +183,20 @@ RSpec.describe Stretta::FormatPartner do
     { partner_slug: nil }, { partner_slug: "unsafe/path" } ].each do |attributes|
     it "excludes an invalid target (#{attributes.inspect}) in both directions" do
       download.update!(attributes)
+      expect_no_pair
+    end
+  end
+
+  it "does not substitute a first tier for a missing base price" do
+    prices = [{ "amount" => 1, "price" => 2 }]
+    printed.update!(price_eur: nil, stretta_metadata: printed.stretta_metadata.merge("bulk_prices" => prices))
+    expect_no_pair
+  end
+
+  [nil, "1"].each do |minimum|
+    it "rejects a conflicting first tier in both directions with minimum #{minimum.inspect}" do
+      prices = [2, 2.5].map { |price| { "amount" => 1, "price" => price } }
+      printed.update!(stretta_metadata: printed.stretta_metadata.merge("minquantity" => minimum, "bulk_prices" => prices).compact)
       expect_no_pair
     end
   end

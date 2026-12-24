@@ -80,6 +80,15 @@ RSpec.describe "SMD Redirects", type: :request do
       expect(response).to have_http_status(:not_found)
     end
 
+    it "preserves safe stored slugs even when they are not specific enough for a format switch" do
+      %w[148059 edition-nr-123].each do |slug|
+        score.update!(partner_slug: slug)
+        get "/go/stretta/148059", headers: internal
+        expect(response).to have_http_status(:found)
+        expect(response.location).to eq("https://www.stretta-music.de/#{slug}.html?afl=#{Score::STRETTA_AFFILIATE_ID}")
+      end
+    end
+
     it "404s when the stored slug is not a plain slug" do
       score.update_column(:partner_slug, "../evil")
 

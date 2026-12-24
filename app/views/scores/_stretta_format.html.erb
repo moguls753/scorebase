@@ -1,19 +1,19 @@
-<%# locals: (stretta_format:, score:, minimum:, current_format_id:) %>
+<%# locals: (stretta_format:, score:, current_order:, current_format_id:) %>
 <div class="stretta-format" role="group" aria-labelledby="<%= current_format_id %>-heading">
   <h2 id="<%= current_format_id %>-heading"><%= t("score.stretta_format.heading") %></h2>
   <div class="stretta-format__options">
     <% %w[print download].each do |format| %>
       <% current = format == stretta_format.format %>
       <% edition = current ? score : stretta_format.alternative %>
-      <% order = current ? minimum : minimum_order(edition) %>
+      <% order = current ? current_order : order_pricing(edition) %>
       <% content = capture do %>
         <%= tag.span t("score.stretta_format.#{format}"), id: (current_format_id if current) %>
         <span class="stretta-format__price">
-          <% if order %>
-            <%= t("score.min_quantity_only", count: order[:quantity]) %>,
-            <span class="inline-block"><%= t("score.stretta_format.total", total: order[:total]) %></span>
+          <% if (minimum = minimum_order(edition, order: order)) %>
+            <%= t("score.min_quantity_only", count: minimum[:quantity]) %>,
+            <span class="inline-block"><%= t("score.stretta_format.total", total: minimum[:total]) %></span>
           <% else %>
-            <%= format_score_price(edition) %>
+            <%= format_price(order.unit_price, edition.price_currency) %>
           <% end %>
         </span>
       <% end %>

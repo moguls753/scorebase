@@ -264,7 +264,7 @@ FactoryBot.define do
 
     trait :smd do
       source { "smd" }
-      sequence(:external_id) { |n| "smd_#{n}" }
+      sequence(:external_id) { |n| (7_000_000 + n).to_s }
       price_usd { 7.19 }
       artist { "Taylor Swift" }
       preview_image_url { "https://img.sheetmusic.direct/catalogue/product/test.jpg" }
@@ -283,7 +283,7 @@ FactoryBot.define do
     trait :stretta do
       source { "stretta" }
       sequence(:external_id) { |n| "#{100_000 + n}" }
-      sequence(:partner_slug) { |n| "test-work-nr-#{100_000 + n}" }
+      partner_slug { "test-work-nr-#{external_id}" }
       price_eur { 12.80 }
       brand { "Carus Verlag" }
       available_for_sale { true }

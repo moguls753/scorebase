@@ -17,15 +17,13 @@
 
 <% if buy_path %>
   <div class="dl-stack">
-    <% tiers = bulk_prices(score) %>
-    <% unit_price = order_unit_price(score, tiers: tiers) %>
-    <% minimum = minimum_order(score, unit_price: unit_price) %>
-    <% minimum_id = "minimum-order-#{variant}" if minimum %>
-    <% label = buy_cta_label(score, minimum: minimum) %>
+    <% order = order_pricing(score) %>
+    <% minimum_id = "minimum-order-#{variant}" if order.minimum %>
+    <% label = buy_cta_label(score, order: order) %>
     <% if @stretta_format&.alternative %>
       <% current_format_id = "stretta-format-#{variant}" %>
       <%= render "scores/stretta_format", stretta_format: @stretta_format, score: score,
-            minimum: minimum, current_format_id: current_format_id %>
+            current_order: order, current_format_id: current_format_id %>
     <% end %>
     <%# JS-based redirect: href="#" so bots can't follow, Stimulus handles the click %>
     <%= link_to "#",
@@ -42,16 +40,16 @@
         } do %>
       <span class="dl-label"><%= label %></span>
     <% end %>
-    <% if minimum %>
+    <% if order.minimum %>
       <p class="dl-hint dl-hint--warn" id="<%= minimum_id %>">
-        <% if unit_price %>
-          <%= t("score.min_quantity", count: minimum[:quantity], unit_price: format_price(unit_price, score.price_currency)) %>
+        <% if (unit_price = order.minimum_hint_price) %>
+          <%= t("score.min_quantity", count: order.minimum, unit_price: format_price(unit_price, score.price_currency)) %>
         <% else %>
-          <%= t("score.min_quantity_only", count: minimum[:quantity]) %>
+          <%= t("score.min_quantity_only", count: order.minimum) %>
         <% end %>
       </p>
     <% end %>
-    <% if unit_price&.positive? && (prices = tiers.compact).any? %>
+    <% if (prices = order.price_rows).any? %>
       <details class="dl-tiers group">
         <summary>
           <span class="group-open:hidden"><%= t("score.show_bulk_prices") %></span>
@@ -66,9 +64,9 @@
             </tr>
           </thead>
           <tbody>
-            <% prices.each do |amount, price| %>
+            <% prices.each do |amount, price, maximum| %>
               <tr>
-                <th scope="row"><%= t("score.bulk_price_row", amount: amount) %></th>
+                <th scope="row"><%= bulk_price_quantity(amount, maximum) %></th>
                 <td><%= format_price(price, score.price_currency) %></td>
               </tr>
             <% end %>

@@ -322,7 +322,9 @@ de:
     show_bulk_prices: "Staffelpreise anzeigen"
     hide_bulk_prices: "Staffelpreise ausblenden"
     bulk_prices: "Staffelpreise"
-    bulk_price_row: "ab %{amount} Stück"
+    bulk_price_row: "ab %{count} Stück"
+    bulk_price_exact: "%{count} Stück"
+    bulk_price_range: "%{first}–%{last} Stück"
     price_incl_vat: "inkl. MwSt."
     brand: "Verlag"
     arrangement: "Arrangement"
@@ -344,6 +346,7 @@ de:
       score_and_parts: "Partitur und Stimmen"
       set_of_parts: "Stimmensatz"
       families:
+        score: "Partituren"
         brass: "Blechbläser"
         woodwinds: "Holzbläser"
         strings: "Saiteninstrumente"

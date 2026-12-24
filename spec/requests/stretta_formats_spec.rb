@@ -64,6 +64,26 @@ RSpec.describe "Stretta formats", type: :request do
                   buy: "Bei Stretta kaufen — 7,25 €", direction: "download_to_print")
   end
 
+  it "quotes the first tier both ways with or without an explicit one-copy minimum" do
+    printed.update!(stretta_metadata: printed.stretta_metadata.merge("bulk_prices" => [{ "amount" => 1, "price" => 10 }]))
+    download.update!(stretta_metadata: download.stretta_metadata.merge("minquantity" => "1", "bulk_prices" => [{ "amount" => 1, "price" => 6 }]))
+    choices = ["Print edition €10.00", "Digital edition €6.00"]
+    check_actions(printed, download, locale: nil, heading: "Edition", choices: choices,
+                  buy: "Buy on Stretta — €10.00", direction: "print_to_download")
+    check_actions(download, printed, locale: nil, heading: "Edition", choices: choices,
+                  buy: "Buy on Stretta — €6.00", direction: "download_to_print")
+  end
+
+  it "withholds both switches when the first copy has conflicting prices" do
+    prices = [10, 11].map { |price| { "amount" => 1, "price" => price } }
+    printed.update!(stretta_metadata: printed.stretta_metadata.merge("bulk_prices" => prices))
+    [printed, download].each do |edition|
+      get score_path(id: edition.id)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include('data-controller="stretta-format"', "€13.50")
+    end
+  end
+
   it "keeps the current edition's minimum, volume prices and VAT hint below the buy button" do
     printed.update!(stretta_metadata: printed.stretta_metadata.merge(
       "minquantity" => 3, "bulk_prices" => [{ "amount" => 10, "price" => 12 }]

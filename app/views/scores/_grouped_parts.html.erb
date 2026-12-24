@@ -1,25 +1,24 @@
-<% parts = score.grouped_parts.to_a %>
-<% return if parts.empty? %>
+<% main_links, remaining = score.grouped_part_links %>
+<% return if main_links.empty? && remaining.empty? %>
 <% smd = score.smd? %>
-<% main_links, remaining = smd ? split_smd_parts(parts) : [[], parts] %>
 
 <div class="grouped-parts">
   <h3 class="grouped-parts__header">
     <span class="grouped-parts__icon">♫</span>
     <%= smd ? t("score.smd_parts.heading") : t("score.other_parts") %>
-    <span class="grouped-parts__count"><%= parts.count %></span>
+    <span class="grouped-parts__count"><%= main_links.size + remaining.size %></span>
   </h3>
 
   <% if main_links.any? %>
     <div class="grouped-parts__chips mb-3 last:mb-0">
-      <% main_links.each do |part, label| %>
-        <%= link_to label, score_path(part), class: "grouped-parts__chip" %>
+      <% main_links.each do |part, role| %>
+        <%= link_to grouped_part_label(part, role), score_path(part), class: "grouped-parts__chip" %>
       <% end %>
     </div>
   <% end %>
 
   <% if should_group_parts?(remaining.size) %>
-    <% grouped = group_parts_by_family(remaining, smd: smd) %>
+    <% grouped = group_parts_by_family(remaining) %>
     <div class="grouped-parts__families">
       <% grouped.each do |family, family_parts| %>
         <div class="grouped-parts__family">
@@ -27,9 +26,9 @@
             <%= smd ? t("score.smd_parts.families.#{family.downcase}") : family %>
           </h4>
           <div class="grouped-parts__chips">
-            <% family_parts.each do |part| %>
+            <% family_parts.each do |part, role| %>
               <%= link_to score_path(part), class: "grouped-parts__chip" do %>
-                <%= grouped_part_label(part) %>
+                <%= grouped_part_label(part, role) %>
               <% end %>
             <% end %>
           </div>
@@ -38,9 +37,9 @@
     </div>
   <% elsif remaining.any? %>
     <div class="grouped-parts__chips">
-      <% remaining.each do |part| %>
+      <% remaining.each do |part, role| %>
         <%= link_to score_path(part), class: "grouped-parts__chip" do %>
-          <%= grouped_part_label(part) %>
+          <%= grouped_part_label(part, role) %>
         <% end %>
       <% end %>
     </div>

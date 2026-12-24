@@ -81,16 +81,16 @@ module ScoresHelper
     format_price(score.display_price, score.price_currency)
   end
 
-  # Buy CTA label: price-qualified when known, plain "view" otherwise.
-  def buy_cta_label(score, minimum: nil)
+  # Free-score edition links use the list price. A conflicting order price must stay unknown.
+  def buy_cta_label(score, order: nil)
     return nil unless score.commercial?
-    if minimum
+    if order && (minimum = minimum_order(score, order: order))
       return t("score.view_on_stretta") unless minimum[:total]
 
       return t("score.buy_minimum_on_stretta", total: minimum[:total])
     end
 
-    price = format_score_price(score)
+    price = order ? format_price(order.unit_price, score.price_currency) : format_score_price(score)
     price ? t("score.buy_on_#{score.source}", price: price) : t("score.view_on_#{score.source}")
   end
 
@@ -103,8 +103,8 @@ module ScoresHelper
 
   # Format price with optional sale display
   # Returns nil or { current:, original?: } hash
-  def format_score_price_with_sale(score)
-    unit_price = order_unit_price(score)
+  def format_score_price_with_sale(score, order: order_pricing(score))
+    unit_price = order.unit_price
     current = format_price(unit_price, score.price_currency)
     return nil unless current
 
@@ -136,15 +136,22 @@ module ScoresHelper
   # €2.30 with a minimum of 10, so the real basket is €23.00. Showing the unit
   # price alone understates by that factor, and a schema.org Offer that disagrees
   # with the checkout can devalue structured data site-wide.
-  def minimum_order(score, unit_price: order_unit_price(score))
-    quantity = minimum_quantity(score)
+  def minimum_order(score, order: order_pricing(score))
+    quantity = order.minimum
     return unless quantity
 
-    return { quantity: quantity, total: nil } unless unit_price
+    return { quantity: quantity, total: nil } unless order.unit_price
 
     options = I18n.locale == :de ? { format: "%n %u", separator: ",", delimiter: "." } : {}
-    total = number_to_currency(unit_price * quantity, unit: CURRENCY_SYMBOLS.fetch(score.price_currency), **options)
+    total = number_to_currency(order.unit_price * quantity, unit: CURRENCY_SYMBOLS.fetch(score.price_currency), **options)
     { quantity: quantity, total: total }
+  end
+
+  def bulk_price_quantity(amount, maximum)
+    return t("score.bulk_price_row", count: amount) unless maximum
+    return t("score.bulk_price_exact", count: amount) if amount == maximum
+
+    t("score.bulk_price_range", first: amount, last: maximum)
   end
 
   # The line under an edition's title: what tells two editions of one work apart,
@@ -450,10 +457,11 @@ module ScoresHelper
 
   # Price fact - always uses :price key with { current:, original?: } hash
   def score_price_fact(score)
-    price_data = format_score_price_with_sale(score)
+    order = order_pricing(score)
+    price_data = format_score_price_with_sale(score, order: order)
     return nil unless price_data
 
-    { label: minimum_quantity(score) ? t("score.unit_price") : t("score.price"), price: price_data }
+    { label: order.minimum ? t("score.unit_price") : t("score.price"), price: price_data }
   end
 
   # The ensemble hub is otherwise reachable only via /ensembles, which left the
@@ -706,21 +714,19 @@ module ScoresHelper
       data["brand"] = { "@type" => "Brand", "name" => score.brand } if score.brand.present?
     end
 
-    if commercial && (unit_price = order_unit_price(score))
+    if commercial && (order = order_pricing(score)).unit_price
       offer = {
         "@type" => "Offer",
-        "price" => format("%.2f", unit_price),
+        "price" => format("%.2f", order.unit_price),
         "priceCurrency" => score.price_currency,
         "availability" => "https://schema.org/InStock",
         "url" => request.original_url,
         "seller" => { "@type" => "Organization", "name" => score.partner_name }
       }
-      # Without eligibleQuantity the page advertises the unit price while checkout
-      # charges the bundle — a price mismatch Google can hold against the whole site.
-      if (quantity = minimum_quantity(score))
+      if order.minimum || order.maximum
         offer["eligibleQuantity"] = {
-          "@type" => "QuantitativeValue", "minValue" => quantity, "unitCode" => "EA"
-        }
+          "@type" => "QuantitativeValue", "minValue" => order.minimum, "maxValue" => order.maximum, "unitCode" => "EA"
+        }.compact
       end
       data["offers"] = offer
     end
@@ -811,13 +817,6 @@ module ScoresHelper
       "@type" => "BreadcrumbList",
       "itemListElement" => items
     }.to_json.html_safe
-  end
-
-  def split_smd_parts(parts)
-    labels = parts.map { |part| smd_main_part_label(part) }
-    counts = labels.tally
-    main_links, remaining = parts.zip(labels).partition { |_, label| label && counts[label] == 1 }
-    [main_links, remaining.map(&:first)]
   end
 
   private
@@ -974,76 +973,19 @@ module ScoresHelper
   # Grouped Parts Helpers (SMD Ensemble Arrangements)
   # ─────────────────────────────────────────────────────────────────
 
-  # The part_name fallback calls a bare title a set, but its contents are unknown.
-  def bare_smd_edition?(part)
-    part.smd? && !part.title&.include?(" - ")
+  def grouped_part_label(part, role)
+    return part.part_name unless part.smd?
+    return part.part_name.presence || t("score.smd_parts.edition") unless role
+    return part.smd_category if role.kind == :audio
+
+    label = t("score.smd_parts.#{role.kind}")
+    role.qualifier ? "#{label} (#{role.qualifier})" : label
   end
-
-  def grouped_part_label(part)
-    bare_smd_edition?(part) ? t("score.smd_parts.edition") : part.part_name
-  end
-
-  def smd_main_part_label(part)
-    return unless part.smd?
-    return t("score.smd_parts.edition") if bare_smd_edition?(part)
-
-    name = part.part_name.strip
-    if (full_score = name.match(/\AFull Score( \([^()]+\))?\z/i))
-      return "#{t("score.smd_parts.full_score")}#{full_score[1]}"
-    end
-
-    case name.downcase
-    when "score" then t("score.smd_parts.score")
-    when "conductor score", "conductor's score", "conductor’s score"
-      t("score.smd_parts.conductor_score")
-    when "conductor score (full score)" then t("score.smd_parts.conductor_full_score")
-    when "score and parts", "score & parts", "full score and parts", "full score & parts"
-      t("score.smd_parts.score_and_parts")
-    when "set of parts" then t("score.smd_parts.set_of_parts")
-    end
-  end
-
-  # Instrument family patterns for grouping parts
-  # Order matters: more specific patterns first
-  INSTRUMENT_FAMILIES = {
-    "Score" => /^(full|conductor|score)/i,
-    "Brass" => /trumpet|trombone|horn|tuba|euphonium|cornet|flugelhorn|baritone(?! sax)/i,
-    "Woodwinds" => /flute|clarinet|oboe|bassoon|sax|piccolo|recorder/i,
-    "Strings" => /violin|viola|cello|bass(?! clar)|harp|string|fiddle/i,
-    "Percussion" => /percussion|drums?|timpani|mallet|vibes|bell|chime|xylophone|marimba|glock|conga|bongo|tambourine|triangle|cymbal|snare|tom|shaker|cabasa/i,
-    "Keys" => /piano|keyboard|organ|synth|celesta/i,
-    "Guitar" => /guitar|banjo|mandolin|ukulele|dobro/i,
-    "Vocal" => /voice|vocal|soprano|alto|tenor|choir|chorus|satb|ssab|ssaa|sab|ssa|ttbb|tb\b/i
-  }.freeze
 
   FAMILY_ORDER = %w[Score Brass Woodwinds Strings Percussion Keys Guitar Vocal Other].freeze
 
-  # Determine instrument family from part name
-  def instrument_family(part_name)
-    return "Other" if part_name.blank?
-
-    INSTRUMENT_FAMILIES.each do |family, pattern|
-      return family if part_name.match?(pattern)
-    end
-
-    "Other"
-  end
-
-  # Group parts by instrument family
-  # Returns hash: { "Brass" => [score1, score2], "Woodwinds" => [...] }
-  def group_parts_by_family(parts, smd:)
-    grouped = parts.group_by do |part|
-      next "Other" if bare_smd_edition?(part)
-
-      family = instrument_family(part.part_name)
-      # The broad "Score" pattern also catches SMD audio like "Full Performance".
-      smd && family == "Score" ? "Other" : family
-    end
-
-    # Sort by family order
-    FAMILY_ORDER.each_with_object({}) do |family, result|
-      result[family] = grouped[family] if grouped[family].present?
-    end
+  def group_parts_by_family(links)
+    links.group_by { |part, role| part.part_family(role) }.slice(*FAMILY_ORDER)
   end
 
   # Threshold for showing grouped vs flat list

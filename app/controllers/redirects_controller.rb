@@ -1,17 +1,10 @@
 # Centralizes the affiliate IDs behind a robots-disallowed /go/ redirect.
 class RedirectsController < ApplicationController
-  NUMERIC_ID = /\A\d+\z/
-
-  # Stretta's slug is read from our own row, never from the URL: a /go/stretta/*slug
-  # route would be a path injection into stretta-music.de. Checked anyway, because
-  # the value travels through an importer.
-  SAFE_SLUG = /\A[a-z0-9][a-z0-9-]*\z/
-
   def smd
     smd_id = params[:smd_id]
 
     # Validate: must be numeric (SMD product IDs are integers)
-    unless smd_id.present? && smd_id.match?(NUMERIC_ID)
+    unless smd_id.present? && smd_id.match?(Score::NUMERIC_PARTNER_ID)
       head :bad_request
       return
     end
@@ -33,7 +26,7 @@ class RedirectsController < ApplicationController
   def stretta
     id = params[:id]
 
-    unless id.present? && id.match?(NUMERIC_ID)
+    unless id.present? && id.match?(Score::NUMERIC_PARTNER_ID)
       head :bad_request
       return
     end
@@ -43,8 +36,9 @@ class RedirectsController < ApplicationController
       return
     end
 
+    # Never accept a path from the request; validate even our imported slug.
     slug = Score.where(source: "stretta", external_id: id).pick(:partner_slug)
-    unless slug.present? && slug.match?(SAFE_SLUG)
+    unless slug.present? && slug.match?(Score::SAFE_STRETTA_SLUG)
       head :not_found
       return
     end
