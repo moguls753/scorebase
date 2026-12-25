@@ -1,0 +1,21 @@
+# frozen_string_literal: true
+
+module RequestTraffic
+  # X-Sec-Purpose is Turbo's hover-prefetch header.
+  def self.prefetch?(env)
+    env["HTTP_SEC_PURPOSE"] == "prefetch" ||
+      env["HTTP_X_SEC_PURPOSE"] == "prefetch" ||
+      env["HTTP_PURPOSE"] == "prefetch"
+  end
+
+  # A bounded hint for metrics, not a substitute for DeviceDetector in view counting.
+  def self.metric_label(env)
+    return "prefetch" if prefetch?(env)
+
+    agent = env["HTTP_USER_AGENT"]
+    return "likely_bot" if agent.nil? || agent.bytesize < 20
+    return "likely_bot" if agent.byteslice(0, 256).b.match?(/bot\b|crawler|spider|slurp|headlesschrome/i)
+
+    "unmarked"
+  end
+end

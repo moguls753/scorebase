@@ -3,8 +3,8 @@ class ScoresController < ApplicationController
   LOW_RESULTS_THRESHOLD = 5
 
   def index
-    @total_count = Score.catalogue_count
     @searching = searching?
+    @total_count = Score.catalogue_count
     return unless @searching # no copyright-risk popularity grid on landing
 
     @scores = Score.active
@@ -123,6 +123,11 @@ class ScoresController < ApplicationController
 
     # increment! changes the displayed value before attempting the write.
     @score.restore_views!
+  end
+
+  def append_info_to_payload(payload)
+    super
+    payload[:catalogue_search] = true if @searching
   end
 
   def searching?

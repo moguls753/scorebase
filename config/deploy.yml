@@ -58,6 +58,7 @@ env:
     OPENSCORE_QUARTETS_PATH: /opt/openscore-quartets
     OPENSCORE_PDFS_PATH: /opt/openscore-pdfs
     SITE_URL: https://scorebase.org
+    SCOREBASE_STATSD_SOCKET: /metrics/statsd.sock
 
     # SMTP configuration (non-sensitive)
     SMTP_ADDRESS: smtp.resend.com
@@ -96,6 +97,7 @@ aliases:
 # Recommended to change this to a mounted volume path that is backed up off server.
 volumes:
   - "scorebase_storage:/rails/storage"
+  - "/opt/scorebase/metrics:/metrics:ro"
   - "/opt/pdmx:/opt/pdmx:ro"
   - "/opt/openscore-lieder:/opt/openscore-lieder:ro"
   - "/opt/openscore-quartets:/opt/openscore-quartets:ro"
@@ -154,25 +156,93 @@ accessories:
       memory: 3500m
       cpus: "1"
 
-# accessories:
-#   db:
-#     image: mysql:8.0
-#     host: 192.168.0.2
-#     # Change to 3306 to expose port to the world instead of just local network.
-#     port: "127.0.0.1:3306:3306"
-#     env:
-#       clear:
-#         MYSQL_ROOT_HOST: '%'
-#       secret:
-#         - MYSQL_ROOT_PASSWORD
-#     files:
-#       - config/mysql/production.cnf:/etc/mysql/my.cnf
-#       - db/production.sql:/docker-entrypoint-initdb.d/setup.sql
-#     directories:
-#       - data:/var/lib/mysql
-#   redis:
-#     image: valkey/valkey:8
-#     host: 192.168.0.2
-#     port: 6379
-#     directories:
-#       - data:/data
+  # Monitoring shares a single host with web and job. Only Grafana gets a proxy route.
+  statsd:
+    image: prom/statsd-exporter:v0.31.0
+    role: web
+    files:
+      - observability/statsd.yml:/etc/statsd.yml:ro
+    directories:
+      - local: /opt/scorebase/metrics
+        remote: /metrics
+        owner: "65534:1000"
+        mode: "0750"
+    # The exporter refuses to bind over a socket left by an unclean shutdown.
+    cmd: >-
+      -c 'rm -f /metrics/statsd.sock && exec /bin/statsd_exporter
+      --statsd.mapping-config=/etc/statsd.yml
+      --statsd.listen-tcp= --statsd.listen-udp=
+      --statsd.listen-unixgram=/metrics/statsd.sock --statsd.unixsocket-mode=660
+      --no-statsd.parse-dogstatsd-tags --no-statsd.parse-influxdb-tags
+      --no-statsd.parse-librato-tags --no-statsd.parse-signalfx-tags'
+    options:
+      <<: &monitoring
+        cap-drop: ALL
+        security-opt: no-new-privileges
+        cpu-shares: 128
+        memory: 64m
+        cpus: "0.10"
+      entrypoint: /bin/sh
+      user: "65534:1000"
+      read-only: true
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    role: web
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+    cmd: >-
+      --path.procfs=/host/proc --path.sysfs=/host/sys
+      --collector.disable-defaults --collector.cpu --collector.loadavg
+      --collector.meminfo --collector.diskstats
+    options:
+      <<: *monitoring
+      read-only: true
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    role: web
+    files:
+      - observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    volumes:
+      - scorebase-observability_metrics:/prometheus
+    cmd: >-
+      --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
+      --query.max-concurrency=2 --query.max-samples=3000000 --query.timeout=15s
+    options:
+      <<: *monitoring
+      memory: 384m
+      cpus: "0.35"
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    role: web
+    proxy:
+      host: grafana.scorebase.org
+      ssl: true
+      app_port: 3000
+      healthcheck:
+        path: /api/health
+    env:
+      clear:
+        GF_SERVER_ROOT_URL: https://grafana.scorebase.org/
+        GF_SECURITY_COOKIE_SECURE: "true"
+        GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+        GF_AUTH_ANONYMOUS_ENABLED: "false"
+        GF_USERS_ALLOW_SIGN_UP: "false"
+        GF_ANALYTICS_REPORTING_ENABLED: "false"
+        GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+        GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+        GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    files:
+      - observability/grafana/datasource.yml:/etc/grafana/provisioning/datasources/scorebase.yml:ro
+      - observability/grafana/provider.yml:/etc/grafana/provisioning/dashboards/scorebase.yml:ro
+      - observability/grafana/scorebase.json:/etc/grafana/dashboards/scorebase.json:ro
+    volumes:
+      - scorebase-observability_grafana:/var/lib/grafana
+    options:
+      <<: *monitoring
+      memory: 384m
+      cpus: "0.25"
+      mount: type=bind,src=/etc/scorebase-observability/grafana_password,dst=/run/secrets/grafana_password,readonly

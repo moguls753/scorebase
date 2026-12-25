@@ -1,0 +1,27 @@
+global:
+  scrape_interval: 30s
+  scrape_timeout: 5s
+  sample_limit: 2000
+
+storage:
+  tsdb:
+    retention:
+      time: 30d
+      size: 2GB
+
+scrape_configs:
+  - job_name: statsd
+    static_configs:
+      - targets: ["scorebase-statsd:9102"]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'scorebase_(request|job)_duration_seconds_(bucket|sum|count)'
+        action: keep
+
+  - job_name: node
+    static_configs:
+      - targets: ["scorebase-node-exporter:9100"]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'node_(cpu_seconds_total|load1|memory_Mem(Available|Total)_bytes|disk_io_time_seconds_total)'
+        action: keep

@@ -62,5 +62,6 @@
 /.devcontainer
 
 # Ignore Docker-related files
+/observability/
 /.dockerignore
 /Dockerfile*

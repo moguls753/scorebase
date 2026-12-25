@@ -1,0 +1,29 @@
+# StatsD |ms timers become seconds. The histogram counts are also the event counters.
+mappings:
+  - match: '^scorebase\.request\.(search|smart_search|detail|hub|other)\.(unmarked|likely_bot|prefetch)\.(ok|4xx|5xx)$'
+    match_type: regex
+    match_metric_type: observer
+    name: scorebase_request_duration_seconds
+    labels:
+      page: "$1"
+      traffic: "$2"
+      status: "$3"
+    observer_type: histogram
+    histogram_options:
+      buckets: [0.01, 0.025, 0.05, 0.1, 0.2, 0.35, 0.5, 0.75, 1, 2, 5, 10, 30, 60]
+
+  - match: '^scorebase\.job\.(default|extractions|galleries|thumbnails|pdfs|rag|other)\.(returned|failed)$'
+    match_type: regex
+    match_metric_type: observer
+    name: scorebase_job_duration_seconds
+    labels:
+      queue: "$1"
+      outcome: "$2"
+    observer_type: histogram
+    histogram_options:
+      buckets: [0.01, 0.1, 0.5, 1, 2, 5, 10, 30, 60, 120, 300, 900, 1800, 3600, 7200, 10800, 14400, 21600, 43200]
+
+  - match: '.*'
+    match_type: regex
+    action: drop
+    name: dropped

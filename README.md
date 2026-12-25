@@ -27,6 +27,7 @@ Where MusicXML is available, ScoreBase uses music21 to extract features such as 
 - [Rails catalogue and importers](app/services/)
 - [MusicXML analysis](rag/extract.py)
 - [Semantic retrieval](rag/src/pipeline/mlateon.py) and [recommendation selection](rag/src/llm/result_selector.py)
+- [Prometheus and Grafana metrics](observability/)
 
 Found a bug or an incorrectly described edition? [Open an issue](https://github.com/moguls753/scorebase/issues) with a link to the page and what you expected to find.
 
