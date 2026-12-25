@@ -507,19 +507,38 @@ RSpec.describe "HubPages" do
     end
 
     it "keeps tied popular scores in order across difficulty pages and applies filters" do
-      scores = create_list(:score, 30, instruments: "Piano", pedagogical_grade: "Grade 4", views: 10)
+      scores = create_list(:score, 60, instruments: "Piano", pedagogical_grade: "Grade 4", views: 10)
       scores << create(:score, instruments: "Piano", pedagogical_grade: "Grade 3-4", views: 10, title: "Late Waltz")
       create(:score, instruments: "Piano", pedagogical_grade: "Grade 1", views: 100)
 
-      titles = [1, 2].flat_map do |page|
+      scores.reverse.each_slice(30).with_index(1) do |expected, page|
         counts = hub_counts_for("/piano/intermediate?page=#{page}")
-        expect(counts).to be_empty if page == 2
-        Nokogiri::HTML(response.body).css("turbo-frame#scores a.mm-card h3").map { |h| h.text.strip }
+        expect(counts).to be_empty if page > 1
+        frame = Nokogiri::HTML(response.body).at_css("turbo-frame#scores")
+        expect(frame.css("a.mm-card h3").map { |h| h.text.strip }).to eq(expected.map(&:title))
+        expect(frame.at_css('a[rel="next"]')["href"]).to eq("/piano/intermediate?page=3") if page == 2
       end
-      expect(titles).to eq(scores.reverse.map(&:title))
 
       get "/piano/intermediate", params: { q: "Waltz" }
       expect(Nokogiri::HTML(response.body).css("a.mm-card h3").map { |h| h.text.strip }).to eq(["Late Waltz"])
+      get "/piano/intermediate", params: { q: "Waltz", page: 2 }
+      expect(response).to have_http_status(:not_found)
+    end
+
+    [[30, 1, 30], [31, 2, 1], [60, 2, 30]].each do |count, last_page, last_size|
+      it "ends Piano Intermediate pagination at #{count} visible cards" do
+        piano = { instruments: "Piano", pedagogical_grade: "Grade 4" }
+        create_list(:score, count, **piano)
+        create(:score, **piano, group_key: "hidden")
+
+        get "/de/piano/intermediate", params: { page: last_page }, headers: { "Turbo-Frame" => "scores" }
+        frame = Nokogiri::HTML(response.body).at_css("turbo-frame#scores")
+        expect(frame.css("a.mm-card").size).to eq(last_size)
+        expect(frame.at_css('a[rel="next"]')).to be_nil
+
+        get "/de/piano/intermediate", params: { page: last_page + 1 }
+        expect(response).to have_http_status(:not_found)
+      end
     end
 
     it "requires five visible cards for combinations but five active scores for difficulty" do

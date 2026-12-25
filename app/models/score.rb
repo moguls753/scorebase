@@ -491,11 +491,15 @@ class Score < ApplicationRecord
 
   def self.popular_difficulty_hub(instrument, difficulty, page:)
     scope = instrument_difficulty_hub(instrument, difficulty)
-    return scope.order_by_popularity unless [%w[piano intermediate], %w[voice elementary]].include?([instrument.downcase, difficulty])
+    last_views_page = case [instrument.downcase, difficulty]
+    when %w[piano intermediate] then 2
+    when %w[voice elementary] then 1
+    else return scope.order_by_popularity
+    end
 
-    # Only these dense first pages can stop a views scan early. Keep the same
+    # A views scan can stop early on these dense pages. Keep the same
     # tie order when later pages switch back to the grade index.
-    if page.to_i <= 1
+    if page.to_i <= last_views_page
       scope = active.from("scores INDEXED BY index_scores_on_views")
                     .by_difficulty(difficulty).where(hub_instrument_predicate(instrument))
     end

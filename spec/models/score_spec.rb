@@ -340,10 +340,16 @@ RSpec.describe Score do
       expect(plan).not_to include("scores_instruments_fts")
     end
 
-    it "reads dense first difficulty pages in views index order" do
-      [%w[Piano intermediate], %w[Voice elementary]].each do |instrument, difficulty|
-        cards = Score.popular_difficulty_hub(instrument, difficulty, page: 1).deduplicate_arrangements
-        expect(query_plan { cards.limit(31).load }).to include("index_scores_on_views")
+    [
+      ["Piano", "intermediate", 1, "views"],
+      ["Piano", "intermediate", 2, "views"],
+      ["Piano", "intermediate", 3, "pedagogical_grade"],
+      ["Voice", "elementary", 1, "views"],
+      ["Voice", "elementary", 2, "pedagogical_grade"]
+    ].each do |instrument, difficulty, page, index|
+      it "uses the #{index} index for popular #{instrument} #{difficulty} page #{page}" do
+        cards = Score.popular_difficulty_hub(instrument, difficulty, page: page).deduplicate_arrangements
+        expect(query_plan { cards.page(page).without_count.load }).to include("index_scores_on_#{index}")
       end
     end
 
