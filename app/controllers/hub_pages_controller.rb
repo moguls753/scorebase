@@ -294,18 +294,21 @@ class HubPagesController < ApplicationController
     # Apply scoped search
     filtered_scope = filtered_scope.search_by_title(params[:q]) if params[:q].present?
 
-    # Counts
     unfiltered = filtered_scope.equal?(base_scope)
-    @total_count = base_scope.count
+    key = "instrument-difficulty/#{params[:instrument_slug]}/#{@difficulty_slug}"
+    difficulty = [@instrument_name, @difficulty_slug] if unfiltered
+    @scores = paginate_filtered(filtered_scope, unfiltered_difficulty: difficulty)
+
+    # A nonempty page also proves the skipped cards exist. Fewer cards may just mean duplicates.
+    cacheable = unfiltered && @scores.offset_value + @scores.size >= HubDataBuilder::SERVE_THRESHOLD
+    @total_count = cached_hub_count(key, cacheable) do
+      count = base_scope.count
+      not_found if count < HubDataBuilder::SERVE_THRESHOLD
+      count
+    end
     @filtered_count = unfiltered ? @total_count : filtered_scope.count
 
-    not_found if @total_count < HubDataBuilder::SERVE_THRESHOLD
-
-    # Paginate
-    @scores = paginate_filtered(filtered_scope)
-
-    # Dynamic filter options (faceted)
-    @filter_options = cached_filter_options("instrument-difficulty/#{params[:instrument_slug]}/#{params[:difficulty_slug]}", unfiltered) do
+    @filter_options = cached_filter_options(key, unfiltered) do
       build_instrument_difficulty_filter_options(base_scope, params)
     end
 
@@ -374,8 +377,8 @@ class HubPagesController < ApplicationController
   end
 
   # Paginate without setting @total_count (used when counts are set separately)
-  def paginate_filtered(scope, unfiltered_period: nil)
-    sorted = apply_sorting(scope, unfiltered_period:).deduplicate_arrangements
+  def paginate_filtered(scope, **options)
+    sorted = apply_sorting(scope, **options).deduplicate_arrangements
     finalize_pagination(sorted.with_attached_thumbnail_image.page(params[:page]).without_count)
   end
 
@@ -592,12 +595,15 @@ class HubPagesController < ApplicationController
     HubDataBuilder::PERIOD_ORDER.find { |p| p.parameterize == slug }
   end
 
-  def apply_sorting(scope, unfiltered_period: nil)
+  def apply_sorting(scope, unfiltered_period: nil, unfiltered_difficulty: nil)
     case @sort
     when "newest"   then scope.order_by_newest
     when "title"    then scope.order_by_title
     when "composer" then scope.order_by_composer
-    else scope.order_by_popularity(unfiltered_period:, page: params[:page])
+    else
+      return Score.popular_difficulty_hub(*unfiltered_difficulty, page: params[:page]) if unfiltered_difficulty
+
+      scope.order_by_popularity(unfiltered_period:, page: params[:page])
     end
   end
 

@@ -473,7 +473,7 @@ RSpec.describe "HubPages" do
       capture = lambda do |event|
         sql = event.payload[:sql]
         next if event.payload[:cached] || !sql.start_with?("SELECT COUNT(*)")
-        counts << sql if sql.match?(/scores_instruments_fts|smd_category/)
+        counts << sql if sql.match?(/scores_instruments_fts|smd_category|pedagogical_grade/)
       end
       ActiveSupport::Notifications.subscribed(capture, "sql.active_record") { get path }
       expect(response).to have_http_status(:success)
@@ -481,10 +481,10 @@ RSpec.describe "HubPages" do
     end
 
     it "runs one exact count on a detail miss and none on a hit, but still rejects stale listings" do
-      scores = create_list(:score, 10, :smd, instruments: "Piano", smd_category: "Concert Band")
+      scores = create_list(:score, 10, :smd, instruments: "Piano", pedagogical_grade: "Grade 4", smd_category: "Concert Band")
       HubDataBuilder.instruments
       HubDataBuilder.ensembles
-      paths = [instrument_path(slug: "piano"), ensemble_path(slug: "concert-band")]
+      paths = [instrument_path(slug: "piano"), ensemble_path(slug: "concert-band"), "/piano/intermediate"]
       paths.each do |path|
         expect(hub_counts_for(path).size).to eq(1)
         expect(hub_counts_for(path)).to be_empty
@@ -495,6 +495,31 @@ RSpec.describe "HubPages" do
         get path
         expect(response).to have_http_status(:not_found)
       end
+
+      create(:score, instruments: "Piano", pedagogical_grade: "Grade 1")
+      get instrument_path(slug: "piano")
+      expect(response).to have_http_status(:success)
+      get "/piano/intermediate"
+      expect(response).to have_http_status(:not_found)
+      create(:score, instruments: "Piano", pedagogical_grade: "Grade 4")
+      get "/piano/intermediate"
+      expect(response).to have_http_status(:success)
+    end
+
+    it "keeps tied popular scores in order across difficulty pages and applies filters" do
+      scores = create_list(:score, 30, instruments: "Piano", pedagogical_grade: "Grade 4", views: 10)
+      scores << create(:score, instruments: "Piano", pedagogical_grade: "Grade 3-4", views: 10, title: "Late Waltz")
+      create(:score, instruments: "Piano", pedagogical_grade: "Grade 1", views: 100)
+
+      titles = [1, 2].flat_map do |page|
+        counts = hub_counts_for("/piano/intermediate?page=#{page}")
+        expect(counts).to be_empty if page == 2
+        Nokogiri::HTML(response.body).css("turbo-frame#scores a.mm-card h3").map { |h| h.text.strip }
+      end
+      expect(titles).to eq(scores.reverse.map(&:title))
+
+      get "/piano/intermediate", params: { q: "Waltz" }
+      expect(Nokogiri::HTML(response.body).css("a.mm-card h3").map { |h| h.text.strip }).to eq(["Late Waltz"])
     end
 
     it "requires five visible cards for combinations but five active scores for difficulty" do

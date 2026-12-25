@@ -340,6 +340,13 @@ RSpec.describe Score do
       expect(plan).not_to include("scores_instruments_fts")
     end
 
+    it "reads dense first difficulty pages in views index order" do
+      [%w[Piano intermediate], %w[Voice elementary]].each do |instrument, difficulty|
+        cards = Score.popular_difficulty_hub(instrument, difficulty, page: 1).deduplicate_arrangements
+        expect(query_plan { cards.limit(31).load }).to include("index_scores_on_views")
+      end
+    end
+
     it "reads the first popular cards of broad periods in views index order" do
       %w[Romantic Modern].each do |period|
         cards = Score.active.by_period(period).order_by_popularity(unfiltered_period: period).deduplicate_arrangements

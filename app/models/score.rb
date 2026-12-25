@@ -489,6 +489,19 @@ class Score < ApplicationRecord
     end
   end
 
+  def self.popular_difficulty_hub(instrument, difficulty, page:)
+    scope = instrument_difficulty_hub(instrument, difficulty)
+    return scope.order_by_popularity unless [%w[piano intermediate], %w[voice elementary]].include?([instrument.downcase, difficulty])
+
+    # Only these dense first pages can stop a views scan early. Keep the same
+    # tie order when later pages switch back to the grade index.
+    if page.to_i <= 1
+      scope = active.from("scores INDEXED BY index_scores_on_views")
+                    .by_difficulty(difficulty).where(hub_instrument_predicate(instrument))
+    end
+    scope.order_by_popularity.order(id: :desc)
+  end
+
   # On a narrow hub, test its rows rather than materializing every catalogue-wide FTS hit.
   # The trigram query ANDs individual words, not necessarily adjacent or in order.
   def self.hub_instrument_predicate(instrument)
