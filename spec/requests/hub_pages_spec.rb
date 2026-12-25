@@ -94,7 +94,52 @@ RSpec.describe "HubPages" do
     end
   end
 
+  describe "GET /christmas" do
+    it "counts only visible matches and paginates tied popular cards in ID order" do
+      scores = create_list(:score, 30, tags: "preCHRISTMAS", views: 10)
+      scores.unshift(create(:score, title: "Christmastide", group_key: "work", is_group_representative: true, views: 20))
+      create(:score, title: "Christmas Part", group_key: "work")
+      create(:score, title: "Christmas Duplicate", duplicate_of: scores.first)
+      create(:score, title: "Christmas Past", deleted_at: 1.day.ago)
+      create(:score, title: "Winter Song", tags: nil)
+
+      scores.each_slice(30).with_index(1) do |expected, page|
+        get christmas_path(locale: :de, page: page)
+        html = Nokogiri::HTML(response.body)
+        expect(html.at_css(".hero-subtitle span").text).to eq("31")
+        expect(html.css("a.mm-card h3").map { |h| h.text.strip }).to eq(expected.map(&:title))
+        expect(html.at_css('a[rel="next"]')&.[]("href")).to eq(page == 1 ? "/de/christmas?page=2" : nil)
+      end
+
+      get christmas_path(locale: :de, page: 3)
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "keeps title, composer and date ties in ID order rather than views order" do
+      tied = { title: "Christmas Carol", created_at: 1.day.ago }
+      first = create(:score, **tied, views: 1)
+      second = create(:score, **tied, views: 20)
+      lead = create(:score, title: "A Christmas Prelude", composer: "Adams", views: 0)
+
+      %w[title composer newest].each do |sort|
+        get christmas_path(sort: sort)
+        links = Nokogiri::HTML(response.body).css("a.mm-card").map { |card| card["href"] }
+        expect(links).to eq([lead, first, second].map { |score| score_path(score) })
+      end
+    end
+  end
+
   describe "GET /christmas/choir" do
+    it "keeps composer ties in ID order when filtering by title" do
+      create(:score, title: "Christmas Day", voicing: "SATB", views: 20)
+      create(:score, title: "Christmas Eve", voicing: "SATB", views: 1)
+      create(:score, title: "Winter Carol", tags: "Christmas", voicing: "SATB")
+
+      get christmas_choir_path(locale: :de, q: "Christmas", sort: "composer")
+      titles = Nokogiri::HTML(response.body).css("a.mm-card h3").map { |h| h.text.strip }
+      expect(titles).to eq(["Christmas Day", "Christmas Eve"])
+    end
+
     it "counts raw title and tag matches before deduplication and keeps voicing-only results searchable" do
       create(:score, title: "Winter Carol", tags: "preCHRISTMAS", voicing: "satbb")
       create(:score, title: "Christmastide", instruments: "Double SATB")

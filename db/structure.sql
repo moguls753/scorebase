@@ -220,8 +220,10 @@ CREATE INDEX "index_scores_on_language_and_deleted_at" ON "scores" ("language", 
 CREATE INDEX "index_scores_on_duplicate_of_id" ON "scores" ("duplicate_of_id") WHERE duplicate_of_id IS NOT NULL;
 CREATE INDEX "index_scores_on_group_key_and_representative" ON "scores" ("group_key", "is_group_representative");
 CREATE INDEX "index_scores_christmas_choir_by_views" ON "scores" ("deleted_at", "views") WHERE deleted_at IS NULL AND (LOWER(tags) LIKE '%christmas%' OR LOWER(title) LIKE '%christmas%') AND (instruments LIKE '%SATB%' OR voicing LIKE '%SATB%');
+CREATE INDEX "index_scores_christmas_by_views" ON "scores" ("deleted_at", "views" DESC) WHERE deleted_at IS NULL AND (LOWER(tags) LIKE '%christmas%' OR LOWER(title) LIKE '%christmas%') IS TRUE;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261225120000'),
 ('20261222090000'),
 ('20261220230000'),
 ('20261220200000'),

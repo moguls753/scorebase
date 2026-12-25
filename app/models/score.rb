@@ -180,6 +180,7 @@
 # Indexes
 #
 #  index_scores_active_by_created_at             (created_at) WHERE deleted_at IS NULL
+#  index_scores_christmas_by_views               (deleted_at,views) WHERE deleted_at IS NULL AND (LOWER(tags) LIKE '%christmas%' OR LOWER(title) LIKE '%christmas%') IS TRUE
 #  index_scores_christmas_choir_by_views         (deleted_at,views) WHERE deleted_at IS NULL AND (LOWER(tags) LIKE '%christmas%' OR LOWER(title) LIKE '%christmas%') AND (instruments LIKE '%SATB%' OR voicing LIKE '%SATB%')
 #  index_scores_on_ambitus_semitones             (ambitus_semitones)
 #  index_scores_on_artist                        (artist)
@@ -526,16 +527,24 @@ class Score < ApplicationRecord
     end
   }
 
-  # Keep these two predicates identical to index_scores_christmas_choir_by_views
-  # so SQLite can use the partial index for both the count and the cards.
-  scope :christmas, -> {
-    where("LOWER(tags) LIKE '%christmas%' OR LOWER(title) LIKE '%christmas%'")
-  }
+  CHRISTMAS_PREDICATE = "LOWER(tags) LIKE '%christmas%' OR LOWER(title) LIKE '%christmas%'".freeze
+  scope :christmas, -> { where(CHRISTMAS_PREDICATE) }
+  scope :satb_choir, -> { where("instruments LIKE '%SATB%' OR voicing LIKE '%SATB%'") }
 
-  # SATB choir filter (for Christmas choir page)
-  scope :satb_choir, -> {
-    where("instruments LIKE '%SATB%' OR voicing LIKE '%SATB%'")
-  }
+  def self.christmas_hub
+    # SQLite matches partial indexes by expression. IS TRUE keeps this index
+    # out of choir, instrument and sitemap queries, including older app versions.
+    active.from("scores INDEXED BY index_scores_christmas_by_views")
+          .where("(#{CHRISTMAS_PREDICATE}) IS TRUE")
+  end
+
+  def self.christmas_choir_hub(query: nil)
+    choir = active.christmas.satb_choir
+    # Forcing the choir index on title searches changes tie order on non-popularity sorts.
+    return choir.search_by_title(query) if query.present?
+
+    choir.from("scores INDEXED BY index_scores_christmas_choir_by_views")
+  end
 
   # Scoped search by title (case-insensitive, for composer page filtering)
   # Uses FTS5 trigram index for fast substring matching

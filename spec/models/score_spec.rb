@@ -360,12 +360,32 @@ RSpec.describe Score do
       end
     end
 
+    it "uses the Christmas index for the visible count and popular cards in tie order" do
+      visible = Score.christmas_hub.deduplicate_arrangements
+      cards = visible.order_by_popularity.order(:id).page(1).without_count
+
+      expect(query_plan { visible.count }).to include("index_scores_christmas_by_views")
+      plan = query_plan { cards.load }
+      expect(plan).to include("index_scores_christmas_by_views")
+      expect(plan).not_to include("TEMP B-TREE")
+    end
+
     it "uses the partial Christmas choir index for both the count and the popular cards" do
-      choir = Score.active.christmas.satb_choir
-      cards = choir.deduplicate_arrangements.order_by_popularity.limit(30)
+      choir = Score.christmas_choir_hub
+      cards = choir.deduplicate_arrangements.order_by_popularity.page(1).without_count
 
       expect(query_plan { choir.count }).to include("index_scores_christmas_choir_by_views")
-      expect(query_plan { cards.load }).to include("index_scores_christmas_choir_by_views")
+      plan = query_plan { cards.load }
+      expect(plan).to include("index_scores_christmas_choir_by_views")
+      expect(plan).not_to include("TEMP B-TREE")
+    end
+
+    it "keeps the Christmas landing index out of the sitemap and instrument queries" do
+      christmas = Score.active.christmas
+      piano = christmas.by_instrument("piano").deduplicate_arrangements.order_by_popularity
+
+      expect(query_plan { christmas.maximum(:updated_at) }).not_to include("index_scores_christmas_by_views")
+      expect(query_plan { piano.page(1).without_count.load }).not_to include("index_scores_christmas_by_views")
     end
 
     it "accepts the slug the hub dropdown emits" do

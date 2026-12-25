@@ -317,20 +317,18 @@ class HubPagesController < ApplicationController
 
   # Christmas landing pages
   def christmas
-    base_scope = Score.active.christmas
-    @scores = paginate(base_scope)
+    # Preserve the old rowid order for ties even when the views index feeds another sort.
+    @scores = paginate(Score.christmas_hub, tie_breaker: :id)
     @christmas_instruments = HubDataBuilder::CHRISTMAS_INSTRUMENTS
     @page_title = t("hub.christmas_title")
     @page_description = t("hub.christmas_description", count: @total_count)
   end
 
   def christmas_choir
-    base_scope = Score.active.christmas.satb_choir
+    base_scope = Score.christmas_choir_hub
+    unfiltered = params[:q].blank?
+    filtered_scope = unfiltered ? base_scope : Score.christmas_choir_hub(query: params[:q])
 
-    filtered_scope = base_scope
-    filtered_scope = filtered_scope.search_by_title(params[:q]) if params[:q].present?
-
-    unfiltered = filtered_scope.equal?(base_scope)
     @total_count = base_scope.count
     @filtered_count = unfiltered ? @total_count : filtered_scope.count
     @scores = paginate_filtered(filtered_scope)
@@ -369,8 +367,9 @@ class HubPagesController < ApplicationController
     HubDataBuilder.find_by_slug(type, slug) || not_found
   end
 
-  def paginate(scope)
+  def paginate(scope, tie_breaker: nil)
     sorted = apply_sorting(scope).deduplicate_arrangements
+    sorted = sorted.order(tie_breaker) if tie_breaker
     result = finalize_pagination(sorted.with_attached_thumbnail_image.page(params[:page]).without_count)
     @total_count = sorted.count
     result
