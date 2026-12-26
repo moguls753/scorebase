@@ -222,6 +222,19 @@ RSpec.describe "Sitemap generation" do
       expect(generated_xml.scan("/composers/anonymous/piano</loc>").size).to eq(2)
     end
 
+    it "uses only the composer served at a shared slug for both locales" do
+      ["Rene Test", "René Test"].each do |name|
+        ComposerMapping.create!(original_name: name, normalized_name: name)
+      end
+      create_list(:score, 11, composer: "René Test", instruments: "Voice")
+      create_list(:score, 10, composer: "Rene Test", instruments: "Piano")
+
+      xml = generated_xml
+      expect(xml.scan("/composers/rene-test</loc>").size).to eq(2)
+      expect(xml.scan("/composers/rene-test/voice</loc>").size).to eq(2)
+      expect(xml).not_to include("/composers/rene-test/piano</loc>")
+    end
+
     it "does not let decoy instruments inflate a composer + instrument combination" do
       ComposerMapping.create!(original_name: "J.S. Bach", normalized_name: "Bach, Johann Sebastian")
       9.times { create(:score, composer: "Bach, Johann Sebastian", instruments: "Horn") }

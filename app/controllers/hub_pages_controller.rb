@@ -210,15 +210,11 @@ class HubPagesController < ApplicationController
     # arrangement (rep or ungrouped), not a part dump.
     base_scope = Score.active.where(smd_category: @ensemble_name).deduplicate_arrangements
 
-    # Apply filters
+    # SMD arrangers need not have their own composer hub.
+    composer = composer_in_scope(base_scope, params[:composer])
     filtered_scope = base_scope
     filtered_scope = filtered_scope.by_instrument(params[:instrument]) if params[:instrument].present?
-    # Ensemble composers are SMD arrangers stored "First Last" — absent from the
-    # classical composer hub, so resolve the slug against this page's own scope
-    # (composer_name_from_slug would return nil -> where(composer: nil) -> empty page).
-    if params[:composer].present? && (name = composer_in_scope(base_scope, params[:composer]))
-      filtered_scope = filtered_scope.where(composer: name)
-    end
+    filtered_scope = filtered_scope.where(composer: composer) if composer
 
     # Apply scoped search
     filtered_scope = filtered_scope.search_by_title(params[:q]) if params[:q].present?
@@ -234,8 +230,8 @@ class HubPagesController < ApplicationController
     end
 
     # Dynamic filter options (faceted)
-    @filter_options = cached_filter_options("ensemble/#{params[:slug]}", unfiltered) do
-      build_ensemble_filter_options(base_scope, params)
+    @filter_options = cached_filter_options("ensemble/v2/#{params[:slug]}", unfiltered) do
+      build_ensemble_filter_options(base_scope, composer)
     end
 
     set_detail_meta(:ensemble, @ensemble_display_name)
@@ -470,12 +466,23 @@ class HubPagesController < ApplicationController
 
     {
       instruments: available_instruments_for_genre(scope, current_params),
-      composers: available_composers_for_genre(scope, current_params)
+      composers: top_composer_options(scope, current_params[:instrument])
     }
   end
 
-  # Ensemble uses same filter options as genre (instrument + composer)
-  alias_method :build_ensemble_filter_options, :build_genre_filter_options
+  def build_ensemble_filter_options(base_scope, composer)
+    scope = base_scope.search_by_title(params[:q])
+    instruments = HubDataBuilder.ensemble_instruments(composer ? scope.where(composer: composer) : scope)
+    composers = top_composer_options(scope, params[:instrument])
+
+    # A select silently submits its first option when the current composer falls outside the top 50.
+    if composer
+      selected = { name: composer, slug: composer.parameterize }
+      composers.reject! { |item| item[:slug] == selected[:slug] && item != selected }
+      composers << selected unless composers.include?(selected)
+    end
+    { instruments:, composers: }
+  end
 
   # Get available instruments for genre page (1 query)
   def available_instruments_for_genre(base_scope, current_params)
@@ -490,13 +497,9 @@ class HubPagesController < ApplicationController
     end
   end
 
-  # Get available composers for genre page (1 query)
-  # Returns top composers by score count within this genre
-  def available_composers_for_genre(base_scope, current_params)
-    scope = base_scope
-    scope = scope.by_instrument(current_params[:instrument]) if current_params[:instrument].present?
+  def top_composer_options(scope, instrument)
+    scope = scope.by_instrument(instrument) if instrument.present?
 
-    # Get top composers with their counts, limited to reasonable dropdown size
     scope.where.not(composer: [nil, ""])
          .group(:composer)
          .order(Arel.sql("COUNT(*) DESC"))

@@ -12,6 +12,7 @@ class HubDataBuilder
   CACHE_FALLBACK_TTL = 1.day
   DETAIL_TTL = 12.hours
   THRESHOLD = 10
+  COMPOSERS_KEY = "hub/composers/v2"
 
   # Leaving the sitemap is reversible, a 404 is not: it deindexes a URL that returns on the next import.
   SERVE_THRESHOLD = 5
@@ -142,7 +143,7 @@ class HubDataBuilder
   class << self
     # Public accessors - read from cache with fallback to building
     def composers
-      fetch_or_build("hub/composers") { build_composers }
+      fetch_or_build(COMPOSERS_KEY) { build_composers }
     end
 
     def artists
@@ -201,7 +202,7 @@ class HubDataBuilder
 
         scope = Score.active.by_period(item[:name])
         warm_detail("period/#{item[:slug]}", scope, period: true)
-        # Combination pages count visible cards, unlike the raw cross-link counts.
+        # Combination pages count visible cards, not the raw catalogue rows.
         instrument_counts(scope.deduplicate_arrangements).each do |instrument, count|
           next if count < SERVE_THRESHOLD
 
@@ -234,13 +235,21 @@ class HubDataBuilder
       options
     end
 
+    # Aggregate distinct fields, not every card, using the same multi-word and decoy rules as hub links.
+    def ensemble_instruments(scope)
+      fields = scope.select(:instruments).distinct
+      instrument_counts(Score.from(fields, :scores)).filter_map do |name, count|
+        { name: name.titleize, slug: name.parameterize } if count.positive?
+      end
+    end
+
     # Pre-warm all caches (called by HubCacheWarmJob)
     def warm_all
       Rails.logger.info "[HubDataBuilder] Starting cache warm..."
 
       %i[composers artists genres instruments periods ensembles].each do |key|
         listed, band = send("build_#{key}", threshold: SERVE_THRESHOLD).partition { |item| item[:count] >= THRESHOLD }
-        Rails.cache.write("hub/#{key}", listed, expires_in: CACHE_TTL)
+        Rails.cache.write(key == :composers ? COMPOSERS_KEY : "hub/#{key}", listed, expires_in: CACHE_TTL)
         Rails.cache.write("hub/serve/#{key}", band, expires_in: CACHE_TTL)
         Rails.logger.info "[HubDataBuilder] Cached #{listed.size} #{key} (+#{band.size} serve-only)"
       end
@@ -254,7 +263,7 @@ class HubDataBuilder
       count = 0
       { composer: composers, genre: genres, period: periods }.each do |type, items|
         items.each do |item|
-          Rails.cache.write("hub/top_instruments/#{type}/#{item[:name].parameterize}",
+          Rails.cache.write(top_instruments_key(type, item[:name]),
                             build_top_instruments_for(type, item[:name]), expires_in: CACHE_TTL)
           count += 1
         end
@@ -268,13 +277,17 @@ class HubDataBuilder
     # @param type [Symbol] :period, :genre, or :composer
     # @param name [String] The dimension value (e.g., "Classical", "Sonata", "Bach, Johann Sebastian")
     # @param limit [Integer] Maximum number of instruments to return (default 6)
-    # @return [Array<Hash>] Array of {name:, slug:, count:} sorted by count descending
-    def top_instruments_for(type, name, limit: 6)
-      cache_key = "hub/top_instruments/#{type}/#{name.parameterize}"
+    # @param minimum_candidates [Integer] Minimum ranked instruments before excluding dead links
+    # @return [Array<Hash>] Visible card counts in the original catalogue ranking
+    def top_instruments_for(type, name, limit: 6, minimum_candidates: 0)
+      cache_key = top_instruments_key(type, name)
       # Cache all matching instruments, slice to limit after retrieval
       # This avoids cache key conflicts when different limits are requested
       all_instruments = fetch_or_build(cache_key) { build_top_instruments_for(type, name) }
-      all_instruments.first(limit)
+      # Keep the existing row threshold, but never let a dead target displace a serving sibling.
+      return [] if all_instruments.size < minimum_candidates
+
+      all_instruments.select { |item| item[:count] >= SERVE_THRESHOLD }.first(limit)
     end
 
     # Returns periods for a given instrument that meet the threshold
@@ -323,6 +336,10 @@ class HubDataBuilder
       cached_filters(key, force: true) { period ? period_filters(scope) : instrument_filters(scope) }
     end
 
+    def top_instruments_key(type, name)
+      "hub/top_instruments/v2/#{type}/#{name}"
+    end
+
     def build_top_instruments_for(type, name)
       base_scope = case type
       when :period then Score.active.by_period(name)
@@ -331,17 +348,27 @@ class HubDataBuilder
       else return []
       end
 
-      instrument_counts(base_scope).filter_map do |instrument, count|
-        next if count < THRESHOLD
+      # Raw rows determine listing and rank; the destination counts only visible cards.
+      # Test each distinct instrumentation once, even for large composer hubs.
+      table = Score.arel_table
+      fields = base_scope.group(:instruments).select(:instruments, table[:id].count.as("total"),
+        table[:id].count.filter(Score.deduplicate_arrangements.where_clause.ast).as("cards"))
+      aggregates = VALID_INSTRUMENTS.flat_map do |name|
+        predicate = Score.hub_instrument_predicate(name)
+        [table[:total].sum.filter(predicate), table[:cards].sum.filter(predicate)]
+      end
+      counts = Score.from(fields, :scores).pick(*aggregates)
+      VALID_INSTRUMENTS.zip(counts.each_slice(2)).filter_map do |instrument, (total, cards)|
+        next if total.to_i < THRESHOLD
 
-        { name: instrument.titleize, slug: instrument.parameterize, count: count }
-      end.sort_by { |item| -item[:count] }
+        { name: instrument.titleize, slug: instrument.parameterize, count: cards, total: total }
+      end.sort_by { |item| -item[:total] }
     end
 
     # One pass over the hub instead of one query per instrument.
     def instrument_counts(scope)
       aggregates = VALID_INSTRUMENTS.map do |instrument|
-        Score.arel_table[:id].count.filter(Score.hub_instrument_predicate(instrument))
+        Score.arel_table[:instruments].count.filter(Score.hub_instrument_predicate(instrument))
       end
       counts = scope.pick(*aggregates)
       counts ? VALID_INSTRUMENTS.zip(counts) : []
@@ -383,9 +410,11 @@ class HubDataBuilder
 
     def build_composers(threshold: THRESHOLD)
       valid_composers = ComposerMapping.normalizable.pluck(:normalized_name).uniq
-      composer_counts = Score.active.where(composer: valid_composers).group(:composer).count
+      composer_counts = Score.active.where(composer: valid_composers).group(:composer).order(:composer).count
 
-      build_hub_items(composer_counts, threshold: threshold)
+      # The route uses the first (largest) hub for a slug. Use that same identity for
+      # the directory, warmup and sitemap; never pool different composers' scores.
+      build_hub_items(composer_counts, threshold: threshold).uniq { |item| item[:slug] }
     end
 
     def build_artists(threshold: THRESHOLD)

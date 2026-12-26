@@ -82,10 +82,10 @@ module HubPagesHelper
 
   # One slot more when a chip is marked current, so marking never costs an outbound link
   def instrument_link_items(type, name, active_slug)
-    items = HubDataBuilder.top_instruments_for(type, name, limit: active_slug ? 7 : 6)
+    items = HubDataBuilder.top_instruments_for(type, name, limit: active_slug ? 7 : 6, minimum_candidates: 3)
     marked = items.any? { |item| item[:slug] == active_slug }
     items = items.first(6) unless marked
-    items if items.count { |item| item[:slug] != active_slug } >= (marked ? 2 : 3)
+    items if items.any? { |item| item[:slug] != active_slug }
   end
 
   # by_instrument matches any part, so a "Choir" card on an organ page is correct, not a filter bug

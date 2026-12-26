@@ -850,7 +850,7 @@ module ScoresHelper
     if score.composer.present?
       slug = score.composer.parameterize
       name = HubDataBuilder.find_by_slug(:composers, slug)
-      return { name: name, url: composer_url(slug: slug) } if name
+      return { name: name, url: composer_url(slug: slug) } if name == score.composer
     end
     nil
   end
