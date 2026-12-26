@@ -74,6 +74,20 @@ RSpec.describe "Stretta formats", type: :request do
                   buy: "Buy on Stretta — €6.00", direction: "download_to_print")
   end
 
+  it "never sells the other format under the current edition's name when the slug names that other product" do
+    printed.update!(partner_slug: "print-nr-#{download.external_id}")
+    get score_path(id: printed.id)
+    page = Nokogiri::HTML(response.body)
+    expect(page.css('.stretta-format, .dl-btn--buy, .score-fact-price')).to be_empty
+    data = page.css('script[type="application/ld+json"]').map { |script| JSON.parse(script.text) }
+    expect(data.find { |entry| entry["@type"] == "Product" }).not_to have_key("offers")
+
+    get score_path(id: download.id)
+    page = Nokogiri::HTML(response.body)
+    expect(page.css('.stretta-format')).to be_empty
+    expect(page.css('.dl-btn--buy').map { |button| button.text.strip }).to eq(["Buy on Stretta — €7.25"] * 2)
+  end
+
   it "withholds both switches when the first copy has conflicting prices" do
     prices = [10, 11].map { |price| { "amount" => 1, "price" => price } }
     printed.update!(stretta_metadata: printed.stretta_metadata.merge("bulk_prices" => prices))

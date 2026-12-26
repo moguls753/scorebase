@@ -224,11 +224,12 @@ RSpec.describe ScoresHelper, type: :helper do
       expect(data).not_to have_key('aggregateRating')
     end
 
-    it 'falls back to the site image when the partner gives no thumbnail' do
+    it 'only includes a product image when the edition itself has a thumbnail' do
       score = build(:score, :stretta)
-      data = ld(score)
+      expect(ld(score)).not_to have_key('image')
 
-      expect(data['image']).to eq("#{helper.request.base_url}/og-image.png")
+      score.thumbnail_url = 'https://example.test/cover.png'
+      expect(ld(score)['image']).to eq(score.thumbnail_url)
     end
 
     it 'emits a free MusicComposition with no Offer and accessible-for-free' do

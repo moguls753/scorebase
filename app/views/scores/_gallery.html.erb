@@ -132,7 +132,7 @@
         class: "w-full h-full object-contain bg-[var(--color-bg)]" %>
   </div>
 
-<% elsif score.has_pdf? %>
+<% elsif !score.commercial? && score.has_pdf? %>
   <%# No preview yet - offer to open PDF %>
   <div class="mm-card overflow-hidden gallery-fixed-height">
     <div class="w-full h-full bg-[var(--color-bg)] flex flex-col items-center justify-center gap-6 p-8">

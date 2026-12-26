@@ -90,9 +90,11 @@ de:
   meta:
     title: "ScoreBase — Notensuche"
     description: "Suche und entdecke tausende Musiknoten. Noten aus allen wichtigen Archiven."
+    score_title: "%{title} für %{category} — Noten"
+    score_by: "%{title} von %{composer}"
     score_cta: "Kostenlose PDF-Noten."
-    score_cta_smd: "Digitale Noten zum Kauf verfügbar."
-    score_cta_stretta: "Gedruckte und digitale Ausgaben bestellbar."
+    score_cta_smd: "Bei Sheet Music Direct ansehen."
+    score_cta_stretta: "Bei Stretta Music ansehen."
     page_count:
       one: "%{count} Seite"
       other: "%{count} Seiten"
@@ -306,15 +308,14 @@ de:
     # Stretta (kommerzielle) Noten
     view_on_stretta: "Bei Stretta ansehen"
     buy_on_stretta: "Bei Stretta kaufen — %{price}"
-    buy_minimum_on_stretta: "Bei Stretta kaufen — %{total} gesamt"
+    order_total: "%{total} gesamt"
     stretta_hint: "Verlagsausgabe von Stretta Music"
     stretta_format:
       heading: "Ausgabe"
       print: "Druckausgabe"
       download: "Digitale Ausgabe"
-      total: "%{total} gesamt"
     publisher_editions: "Verlagsausgaben"
-    publisher_editions_trust: "Gedruckte und digitale Ausgaben klassischer Verlage, über Stretta Music."
+    publisher_editions_trust: "Quelle: Stretta Music"
     min_quantity: "Mind. %{count} Stück à %{unit_price}"
     min_quantity_only: "Mind. %{count} Stück"
     unit_price: "Stückpreis"
@@ -357,7 +358,7 @@ de:
         vocal: "Gesang"
         other: "Sonstige"
     professional_editions: "Professionelle Ausgaben"
-    professional_editions_trust: "Offiziell lizenziert · sofort als PDF"
+    professional_editions_trust: "Quelle: Sheet Music Direct"
     recommended_edition: "Empfohlen"
 
   # About Page

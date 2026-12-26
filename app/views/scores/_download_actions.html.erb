@@ -1,19 +1,4 @@
-<%#
-  Download/Purchase action buttons for a score
-
-  Usage:
-    render "scores/download_actions", score: @score, variant: :mobile
-
-  Variants:
-    :mobile  - Compact buttons for quick actions above fold
-    :sidebar - Full buttons with tooltips for desktop sidebar
-
-  Handles both free scores (PDF/MIDI/MXL downloads) and commercial partner scores (buy button).
-%>
-<% score ||= @score %>
-<% variant ||= :sidebar %>
-<% return unless score.has_downloads? || score.purchasable? %>
-<% buy_path = score.purchasable? ? buy_redirect_path(score) : nil %>
+<%# locals: (score:, variant:, buy_path:) %>
 
 <% if buy_path %>
   <div class="dl-stack">
@@ -75,7 +60,7 @@
       </details>
     <% end %>
     <% if variant == :sidebar %>
-      <p class="dl-hint"><%= t("score.#{score.source}_hint") %><% if score.price_currency == "EUR" %> · <%= t("score.price_incl_vat") %><% end %></p>
+      <p class="dl-hint"><%= t("score.#{score.source}_hint") %><% if order.unit_price && score.price_currency == "EUR" %> · <%= t("score.price_incl_vat") %><% end %></p>
     <% end %>
   </div>
 <% else %>

@@ -6,6 +6,7 @@
     Locals: editions: (non-empty), page_score_id:, heading:, trust: %>
 
 <% hero = editions.first %>
+<% hero_order = partner_edition_order(hero) %>
 <% rest = editions[1..] %>
 
 <div class="mm-card pro-editions-card p-3 sm:p-4">
@@ -25,7 +26,9 @@
       <% end %>
     <% end %>
     <div class="pro-editions__hero-body">
-      <span class="pro-editions__hero-eyebrow"><%= t('score.recommended_edition') %></span>
+      <% if hero_order %>
+        <span class="pro-editions__hero-eyebrow"><%= t('score.recommended_edition') %></span>
+      <% end %>
       <%= link_to hero.title, score_path(hero),
             class: "pro-editions__hero-title", data: { turbo_prefetch: false } %>
       <span class="pro-editions__meta">
@@ -35,7 +38,7 @@
         <% end %>
       </span>
     </div>
-    <%= render "scores/buy_link", edition: hero, page_score_id: page_score_id, placement: "edition_hero", css_class: "pro-editions__buy", label: buy_cta_label(hero) %>
+    <%= render "scores/buy_link", edition: hero, order: hero_order, page_score_id: page_score_id, placement: "edition_hero" %>
   </div>
 
   <% if rest.any? %>
@@ -61,9 +64,7 @@
               </span>
             </span>
           <% end %>
-          <%= render "scores/buy_link", edition: edition, page_score_id: page_score_id, placement: "edition_list", css_class: "pro-editions__item-price",
-                label: format_score_price(edition).presence || buy_cta_label(edition),
-                unavailable: format_score_price(edition) %>
+          <%= render "scores/buy_link", edition: edition, order: partner_edition_order(edition), page_score_id: page_score_id, placement: "edition_list" %>
         </div>
       <% end %>
     </div>

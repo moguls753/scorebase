@@ -1473,6 +1473,15 @@ a.pro-editions__item-price:focus-visible {
   color: var(--pro-editions-teal-hover);
 }
 
-.pro-editions__item-price--static {
-  cursor: default;
+/* Let the longer basket label wrap without squeezing out the edition title. */
+.pro-editions__minimum {
+  max-width: 45%;
+  text-align: center;
+  text-wrap: balance;
+}
+
+@media (max-width: 480px) {
+  .pro-editions__buy.pro-editions__minimum {
+    max-width: 100%;
+  }
 }

@@ -61,9 +61,11 @@
     </div>
 
     <%# Mobile Actions - Downloads or Buy %>
-    <% if @score.has_downloads? || @score.purchasable? %>
+    <% buy_path = buy_redirect_path(@score) %>
+    <% show_actions = buy_path || (!@score.commercial? && @score.has_downloads?) %>
+    <% if show_actions %>
       <div class="score-mobile-downloads">
-        <%= render "scores/download_actions", score: @score, variant: :mobile %>
+        <%= render "scores/download_actions", score: @score, variant: :mobile, buy_path: buy_path %>
       </div>
     <% end %>
 
@@ -72,9 +74,9 @@
       <div class="score-sidebar-inner">
 
         <%# 1. DOWNLOADS or BUY (hidden on mobile - shown in quick actions above) %>
-        <% if @score.has_downloads? || @score.purchasable? %>
+        <% if show_actions %>
           <div class="mm-card p-3 sm:p-4 score-downloads-card">
-            <%= render "scores/download_actions", score: @score, variant: :sidebar %>
+            <%= render "scores/download_actions", score: @score, variant: :sidebar, buy_path: buy_path %>
           </div>
         <% end %>
 
