@@ -1,9 +1,14 @@
 class SmartSearchController < ApplicationController
   # before_action :authenticate, if: -> { Rails.env.production? }
-  before_action :validate_input_length, only: [:show, :refine]
 
   def show
-    @query = params[:q].to_s.strip
+    return head :no_content if prefetch?
+
+    input = params.permit(:q, :draft)
+    text = (input[:q] || input[:draft]).to_s
+    return render_input_too_long if text.length > SmartSearchQuery::MAX_QUERY_LENGTH
+
+    @query = input[:q] ? text.strip : text
     return render_empty_form if @query.blank?
 
     @query_record = SmartSearchQuery.recent_initial_for(@query)
@@ -11,6 +16,9 @@ class SmartSearchController < ApplicationController
       hydrate_view_from(@query_record)
       return render :show
     end
+
+    # Language switches can replay a cached result, but only a submitted query can start a search.
+    return render_empty_form unless input[:q]
 
     case SmartSearchQuota.try_consume!(ip_hash: hashed_ip)
     in :per_ip_limit
@@ -45,13 +53,16 @@ class SmartSearchController < ApplicationController
   end
 
   def refine
+    refinement = params.permit(:refinement)[:refinement].to_s
+    return render_input_too_long if refinement.length > SmartSearchQuery::MAX_REFINEMENT_LENGTH
+
     @parent = SmartSearchQuery.find(params[:parent_query_id])
     @query = @parent.query
     return render_invalid("Refinements can only build on initial queries.")        unless @parent.initial?
     return render_invalid("This search has already been refined.")                  if @parent.refinements.exists?
     return render_invalid("This result is too old to refine. Run a fresh search.") unless @parent.refinable?
 
-    @refinement = params[:refinement].to_s.strip
+    @refinement = refinement.strip
     return render_blank_refinement if @refinement.blank?
 
     charged_date = SmartSearchUsage.try_consume!
@@ -78,11 +89,7 @@ class SmartSearchController < ApplicationController
     end
   end
 
-  def validate_input_length
-    too_long_q       = params[:q].to_s.length          > SmartSearchQuery::MAX_QUERY_LENGTH
-    too_long_refine  = params[:refinement].to_s.length > SmartSearchQuery::MAX_REFINEMENT_LENGTH
-    return unless too_long_q || too_long_refine
-
+  def render_input_too_long
     flash.now[:alert] = "Your input is too long. Please shorten it."
     respond_to do |format|
       format.turbo_stream { render :input_too_long, status: :unprocessable_entity }

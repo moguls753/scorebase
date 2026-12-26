@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
 module RequestTraffic
-  # X-Sec-Purpose is Turbo's hover-prefetch header.
+  # Sec-Purpose may include ;prerender. Turbo and Firefox use their own headers.
   def self.prefetch?(env)
-    env["HTTP_SEC_PURPOSE"] == "prefetch" ||
+    env["HTTP_SEC_PURPOSE"].to_s.partition(";").first == "prefetch" ||
+      env["HTTP_X_MOZ"] == "prefetch" ||
       env["HTTP_X_SEC_PURPOSE"] == "prefetch" ||
       env["HTTP_PURPOSE"] == "prefetch"
   end

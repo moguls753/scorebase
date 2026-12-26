@@ -10,12 +10,14 @@
     </svg>
     <input
       type="text"
+      id="hub-finder-<%= action_name %>"
       class="hub-finder__input"
       placeholder="<%= placeholder %>"
       autocomplete="off"
       spellcheck="false"
       data-list-filter-target="input"
-      data-action="input->list-filter#search"
+      data-action="input->list-filter#search turbo:visit@document->list-filter#startVisit
+                   turbo:before-render@document->list-filter#transferSearch"
     >
     <button type="button"
             class="hub-finder__clear"

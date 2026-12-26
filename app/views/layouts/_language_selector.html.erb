@@ -1,0 +1,36 @@
+<%# locals: (mobile:) %>
+<% current = t("nav.language_name") %>
+<details class="language-selector" data-controller="language-selector"
+         data-language-selector-query-keys-value="<%= language_query_keys.to_json %>"
+         data-action="toggle->language-selector#sync turbo:frame-load@document->language-selector#sync
+                      keydown.esc@document->language-selector#escape click@document->language-selector#closeOutside
+                      focusin@document->language-selector#closeOutside turbo:before-cache@document->language-selector#close
+                      pagehide@window->language-selector#close">
+  <summary class="<%= mobile ? 'mobile-menu-link' : 'nav-icon-btn nav-icon-btn--text' %>"
+           title="<%= t('nav.toggle_language') %>" aria-label="<%= t('nav.toggle_language') %>: <%= current %>">
+    <% if mobile %>
+      <%= lucide_icon "globe", class: "w-5 h-5", "aria-hidden": true %>
+      <%= current %>
+      <%= lucide_icon "chevron-down", class: "ml-auto w-4 h-4", "aria-hidden": true %>
+    <% else %>
+      <span class="nav-lang-text"><%= I18n.locale.to_s.upcase %></span>
+    <% end %>
+  </summary>
+  <ul class="language-options">
+    <% I18n.available_locales.each do |locale| %>
+      <li>
+        <% if locale == I18n.locale %>
+          <span class="language-option" aria-current="true" lang="<%= locale %>"
+                data-language-selector-target="current" data-prefix="<%= language_prefix(locale) %>">
+            <%= current %>
+            <%= lucide_icon "check", class: "w-4 h-4", "aria-hidden": true %>
+          </span>
+        <% else %>
+          <%= link_to t("nav.language_name", locale: locale), language_switch_path(locale),
+              class: "language-option", lang: locale,
+              data: { language_selector_target: "link", prefix: language_prefix(locale), turbo_prefetch: false } %>
+        <% end %>
+      </li>
+    <% end %>
+  </ul>
+</details>

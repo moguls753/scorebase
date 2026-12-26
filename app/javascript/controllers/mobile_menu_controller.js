@@ -1,37 +1,26 @@
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
-  static targets = ["menu", "overlay", "hamburger"]
-
-  connect() {
-    this.boundKeydown = this.handleKeydown.bind(this)
-    document.addEventListener('keydown', this.boundKeydown)
-  }
-
-  disconnect() {
-    document.removeEventListener('keydown', this.boundKeydown)
-  }
-
-  toggle() {
-    const isOpen = this.menuTarget.classList.contains('mobile-menu--open')
-    isOpen ? this.close() : this.open()
-  }
+  static targets = ["menu", "hamburger"]
 
   open() {
-    this.menuTarget.classList.add('mobile-menu--open')
-    this.overlayTarget.classList.add('mobile-overlay--visible')
-    this.hamburgerTarget.classList.add('hamburger--active')
-    document.body.style.overflow = 'hidden'
+    this.menuTarget.showModal()
+    this.hamburgerTarget.setAttribute("aria-expanded", "true")
   }
 
   close() {
-    this.menuTarget.classList.remove('mobile-menu--open')
-    this.overlayTarget.classList.remove('mobile-overlay--visible')
-    this.hamburgerTarget.classList.remove('hamburger--active')
-    document.body.style.overflow = ''
+    if (!this.menuTarget.open) return
+    this.menuTarget.querySelectorAll("details[open]").forEach(details => { details.open = false })
+    this.menuTarget.close()
+    this.hamburgerTarget.setAttribute("aria-expanded", "false")
+    this.hamburgerTarget.focus({ preventScroll: true })
   }
 
-  handleKeydown(event) {
-    if (event.key === 'Escape') this.close()
+  closeOnBackdrop(event) {
+    if (event.target === this.menuTarget) this.close()
+  }
+
+  closeIfDesktop() {
+    if (this.menuTarget.open && !this.hamburgerTarget.getClientRects().length) this.close()
   }
 }

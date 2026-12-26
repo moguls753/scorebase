@@ -44,11 +44,10 @@
 
     <%# Pages canonicalized elsewhere belong to their target's language cluster. %>
     <% unless content_for?(:canonical_url) || noindexed %>
-      <% alternates = hreflang_alternates %>
-      <!-- Alternate language versions (hreflang) -->
-      <link rel="alternate" hreflang="en" href="<%= request.base_url %><%= alternates[:en] %>">
-      <link rel="alternate" hreflang="de" href="<%= request.base_url %><%= alternates[:de] %>">
-      <link rel="alternate" hreflang="x-default" href="<%= request.base_url %><%= alternates[:en] %>">
+      <% I18n.available_locales.each do |locale| %>
+        <link rel="alternate" hreflang="<%= locale %>" href="<%= request.base_url %><%= localized_path(locale) %>">
+      <% end %>
+      <link rel="alternate" hreflang="x-default" href="<%= request.base_url %><%= localized_path(I18n.default_locale) %>">
     <% end %>
 
     <!-- Open Graph / Social Sharing -->
@@ -69,12 +68,8 @@
     <%= javascript_importmap_tags %>
   </head>
 
-  <body class="min-h-screen flex flex-col" data-controller="mobile-menu">
-    <!-- Mobile Menu Overlay -->
-    <div data-mobile-menu-target="overlay"
-         data-action="click->mobile-menu#close"
-         class="mobile-overlay"></div>
-
+  <body class="min-h-screen flex flex-col" data-controller="mobile-menu"
+        data-action="turbo:before-cache@document->mobile-menu#close pagehide@window->mobile-menu#close resize@window->mobile-menu#closeIfDesktop">
     <!-- Header -->
     <header class="sticky top-0 z-30 bg-[var(--color-bg-elevated)] border-b border-[var(--color-border)]">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-5">
@@ -100,19 +95,14 @@
                 <path d="M12 8h.01"></path>
               </svg>
             <% end %>
-            <%= link_to url_for(locale: I18n.locale == :en ? :de : nil),
-                class: "nav-icon-btn nav-icon-btn--text",
-                aria: { label: t('nav.toggle_language') },
-                title: t('nav.toggle_language'),
-                data: { turbo_action: "replace" } do %>
-              <span class="nav-lang-text"><%= I18n.locale == :en ? 'EN' : 'DE' %></span>
-            <% end %>
+            <%= render "layouts/language_selector", mobile: false %>
           </nav>
 
           <!-- Mobile Hamburger Button -->
           <button type="button"
                   data-mobile-menu-target="hamburger"
-                  data-action="click->mobile-menu#toggle"
+                  data-action="click->mobile-menu#open"
+                  aria-controls="mobile-menu" aria-haspopup="dialog"
                   class="hamburger flex sm:hidden"
                   aria-label="<%= t('nav.toggle_menu') %>"
                   aria-expanded="false">
@@ -125,44 +115,38 @@
     </header>
 
     <!-- Mobile Slide-out Menu -->
-    <nav data-mobile-menu-target="menu" class="mobile-menu sm:hidden">
-      <div class="mobile-menu-header">
-        <span class="text-lg font-[var(--font-family-display)] font-black text-[var(--color-primary)]"><%= t('nav.menu') %></span>
-        <button type="button" data-action="click->mobile-menu#close" class="nav-icon-btn" aria-label="<%= t('nav.close_menu') %>">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-          </svg>
-        </button>
-      </div>
-      <div class="mobile-menu-content">
-        <%= link_to pro_landing_path, class: "mobile-menu-link mobile-menu-link--pro", data: { action: "click->mobile-menu#close" } do %>
-          <%= lucide_icon "gem", class: "w-5 h-5", "stroke-width": 2 %>
-          <span><%= t('nav.pro') %></span>
-        <% end %>
-        <%= link_to about_path, class: "mobile-menu-link", data: { action: "click->mobile-menu#close" } do %>
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"></circle>
-            <path d="M12 16v-4"></path>
-            <path d="M12 8h.01"></path>
-          </svg>
-          <%= t('nav.about') %>
-        <% end %>
-        <%= link_to url_for(locale: I18n.locale == :en ? :de : nil),
-            class: "mobile-menu-link",
-            data: { turbo_action: "replace", action: "click->mobile-menu#close" } do %>
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"></circle>
-            <line x1="2" y1="12" x2="22" y2="12"></line>
-            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
-          </svg>
-          <%= I18n.locale == :en ? 'English' : 'Deutsch' %>
-        <% end %>
-      </div>
-      <div class="mobile-menu-footer">
-        <%= link_to t('nav.impressum'), impressum_path, class: "text-xs text-[var(--color-text-muted)] hover:text-[var(--color-accent)] transition-colors", data: { action: "click->mobile-menu#close" } %>
-      </div>
-    </nav>
+    <dialog id="mobile-menu" class="mobile-overlay" aria-label="<%= t('nav.menu') %>"
+            data-mobile-menu-target="menu" data-action="click->mobile-menu#closeOnBackdrop cancel->mobile-menu#close:prevent">
+      <nav class="mobile-menu">
+        <div class="mobile-menu-header">
+          <span class="text-lg font-[var(--font-family-display)] font-black text-[var(--color-primary)]"><%= t('nav.menu') %></span>
+          <button type="button" data-action="click->mobile-menu#close" class="nav-icon-btn" aria-label="<%= t('nav.close_menu') %>">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div class="mobile-menu-content">
+          <%= link_to pro_landing_path, class: "mobile-menu-link mobile-menu-link--pro", data: { action: "click->mobile-menu#close" } do %>
+            <%= lucide_icon "gem", class: "w-5 h-5", "stroke-width": 2 %>
+            <span><%= t('nav.pro') %></span>
+          <% end %>
+          <%= link_to about_path, class: "mobile-menu-link", data: { action: "click->mobile-menu#close" } do %>
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <path d="M12 16v-4"></path>
+              <path d="M12 8h.01"></path>
+            </svg>
+            <%= t('nav.about') %>
+          <% end %>
+          <%= render "layouts/language_selector", mobile: true %>
+        </div>
+        <div class="mobile-menu-footer">
+          <%= link_to t('nav.impressum'), impressum_path, class: "text-xs text-[var(--color-text-muted)] hover:text-[var(--color-accent)] transition-colors", data: { action: "click->mobile-menu#close" } %>
+        </div>
+      </nav>
+    </dialog>
 
     <!-- Main Content -->
     <main class="relative z-10 flex-1">

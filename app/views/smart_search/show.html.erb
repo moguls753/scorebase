@@ -17,7 +17,7 @@
     "operatingSystem"   => "Web",
     "browserRequirements" => "Requires JavaScript enabled",
     "description"       => "Natural language search for sheet music, public BETA. Describe difficulty, vocal range, duration, style, and mood. Free during beta with 5 searches/day.",
-    "inLanguage"        => ["en", "de"],
+    "inLanguage"        => I18n.available_locales,
     "offers"            => {
       "@type"        => "Offer",
       "name"         => "BETA",
@@ -66,7 +66,7 @@
   <div class="mb-8">
     <%= form_with url: smart_search_path, method: :get, class: "relative" do |f| %>
       <div class="relative">
-        <input type="text" name="q" value="<%= @query %>" maxlength="500"
+        <input id="smart-search-query" type="text" name="q" value="<%= @query %>" maxlength="<%= SmartSearchQuery::MAX_QUERY_LENGTH %>"
                placeholder="<%= t('smart_search.input_placeholder') %>"
                class="w-full px-5 py-4 pr-14 text-base bg-[var(--color-bg-elevated)] border-2 border-[var(--color-border)] rounded-xl text-[var(--color-text)] placeholder-[var(--color-text-muted)] focus:outline-none focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent)]/20 transition-all"
                autofocus>
@@ -80,14 +80,14 @@
     <% end %>
   </div>
 
-  <% if @query.present? %>
+  <% if @query_record %>
     <%= render "results" %>
 
-    <% if @query_record&.refinable? %>
+    <% if @query_record.refinable? %>
       <%= render "refine_form", query_record: @query_record %>
     <% end %>
 
-    <% if @query_record && @scores.any? %>
+    <% if @scores.any? %>
       <%= render "feedback_widget", query_record: @query_record %>
     <% end %>
 

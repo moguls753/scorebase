@@ -4,33 +4,13 @@ class ApplicationController < ActionController::Base
   # Changes to the importmap will invalidate the etag for HTML responses
   stale_when_importmap_changes
 
-  # Set locale from URL path or browser preference
   around_action :switch_locale
 
   private
 
   def switch_locale(&action)
-    locale = extract_locale
-    I18n.with_locale(locale, &action)
-  end
-
-  def extract_locale
-    # Priority: URL path param > browser Accept-Language header > default
-    parsed_locale = params[:locale] || extract_locale_from_accept_language_header
-
-    # Return only if it's a valid locale, otherwise fall back to default
-    I18n.available_locales.map(&:to_s).include?(parsed_locale) ? parsed_locale : I18n.default_locale
-  end
-
-  def extract_locale_from_accept_language_header
-    return nil unless request.env["HTTP_ACCEPT_LANGUAGE"]
-
-    # Parse Accept-Language header and find first matching locale
-    accepted_languages = request.env["HTTP_ACCEPT_LANGUAGE"]
-      .split(",")
-      .map { |lang| lang.split(";").first.strip.split("-").first.downcase }
-
-    accepted_languages.find { |lang| I18n.available_locales.map(&:to_s).include?(lang) }
+    # The unprefixed URL is the default language, even with ?locale or a different browser preference.
+    I18n.with_locale(request.path_parameters[:locale] || I18n.default_locale, &action)
   end
 
   def default_url_options

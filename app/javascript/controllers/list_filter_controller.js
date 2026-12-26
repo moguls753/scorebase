@@ -58,6 +58,7 @@ export default class extends Controller {
     this.buildAvailableLetters()
     this.disableEmptyLetters()
     this.bindKeyboardShortcuts()
+    if (this.hasInputTarget && this.inputTarget.value) this.performSearch(this.inputTarget.value.trim())
   }
 
   disconnect() {
@@ -68,6 +69,19 @@ export default class extends Controller {
   // ─────────────────────────────────────────────────────────────
   // Actions
   // ─────────────────────────────────────────────────────────────
+
+  startVisit({ detail: { action, url } }) {
+    // Back/Forward must restore the directory's own cached input.
+    this.switchingLanguage = action === "advance" &&
+      [...document.querySelectorAll('[data-language-selector-target="link"]')].some(link => link.href === url)
+  }
+
+  transferSearch({ detail: { newBody } }) {
+    if (!this.switchingLanguage) return
+    // Keep the finder out of URLs and analytics; copy only to the same directory.
+    const input = newBody.querySelector(`#${this.inputTarget.id}`)
+    if (input) input.value = this.inputTarget.value
+  }
 
   search() {
     clearTimeout(this.searchTimeout)
