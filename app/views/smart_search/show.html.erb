@@ -109,6 +109,7 @@
           t("smart_search.suggestions.student")
         ].each do |suggestion| %>
           <%= link_to smart_search_path(q: suggestion),
+                      data: { turbo_prefetch: false },
                       class: "inline-flex items-center min-h-[44px] sm:min-h-0 px-4 py-2 text-sm bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded-full text-[var(--color-text-secondary)] hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] transition-all" do %>
             <%= suggestion %>
           <% end %>

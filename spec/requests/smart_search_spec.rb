@@ -18,6 +18,14 @@ RSpec.describe "SmartSearch", type: :request do
         get smart_search_path
         expect(response).to have_http_status(:ok)
       end
+
+      it "prevents Turbo from spending quota by prefetching suggestions" do
+        get smart_search_path
+
+        suggestions = Nokogiri::HTML(response.body).css('a[href^="/smart-search?q="]')
+        expect(suggestions).not_to be_empty
+        expect(suggestions.map { |link| link["data-turbo-prefetch"] }).to all(eq("false"))
+      end
     end
 
     context "happy path" do

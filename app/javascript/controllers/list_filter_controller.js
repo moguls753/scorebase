@@ -223,8 +223,6 @@ export default class extends Controller {
   // ─────────────────────────────────────────────────────────────
 
   highlightMatch(item, indices) {
-    if (!this.hasItemNameTarget) return
-
     const nameEl = item.querySelector("[data-list-filter-target='itemName']")
     if (!nameEl) return
 
@@ -355,9 +353,10 @@ export default class extends Controller {
   }
 
   updateAlphabetNav() {
+    const groups = this.groupTargets
     this.alphabetLinkTargets.forEach(link => {
       const letter = link.dataset.letter
-      const group = this.groupTargets.find(g => g.dataset.letter === letter)
+      const group = groups.find(g => g.dataset.letter === letter)
 
       if (group && !group.classList.contains(this.hiddenClass)) {
         link.classList.remove(this.disabledClass)

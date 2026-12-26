@@ -191,6 +191,15 @@ RSpec.describe 'Scores' do
         expect(response.body).not_to match(%r{/scores/\d})
       end
 
+      it 'opens the localized Smart Search query outside the scores frame without prefetching it' do
+        get scores_path(locale: :de, q: 'Für Klavier')
+
+        teaser = parsed(response.body).at_css('turbo-frame#scores a.smart-search-teaser-link')
+        expect(teaser['href']).to eq(smart_search_path(locale: :de, q: 'Für Klavier'))
+        expect(teaser['data-turbo-prefetch']).to eq('false')
+        expect(teaser['data-turbo-frame']).to eq('_top')
+      end
+
       it 'keeps the filter in the prev link — dropping it would flip page 2 back to the landing view' do
         25.times { |i| create(:score, title: "Piano Piece #{i}", instruments: 'Piano') }
 

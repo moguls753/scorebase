@@ -4,11 +4,12 @@ export default class extends Controller {
   static targets = ["menu", "overlay", "hamburger"]
 
   connect() {
-    document.addEventListener('keydown', this.handleKeydown.bind(this))
+    this.boundKeydown = this.handleKeydown.bind(this)
+    document.addEventListener('keydown', this.boundKeydown)
   }
 
   disconnect() {
-    document.removeEventListener('keydown', this.handleKeydown.bind(this))
+    document.removeEventListener('keydown', this.boundKeydown)
   }
 
   toggle() {

@@ -16,9 +16,11 @@ export default class extends Controller {
     this.touchStartY = 0
     this.isDragging = false
 
-    this.loadCurrentImage()
-    this.preloadAdjacentPages()
-    this.updateUI()
+    // Initialize controls even if the current image is missing.
+    if (!this.loadCurrentImage()) {
+      this.preloadAdjacentPages()
+      this.updateUI()
+    }
 
     // Keyboard events
     this.boundKeydown = this.handleKeydown.bind(this)
@@ -119,10 +121,10 @@ export default class extends Controller {
   }
 
   loadCurrentImage() {
-    if (!this.hasImageTarget) return
+    if (!this.hasImageTarget) return false
 
     const url = this.pagesValue[this.currentValue]
-    if (!url) return
+    if (!url) return false
 
     // If already preloaded, show immediately
     if (this.preloadedImages.has(url)) {
@@ -144,6 +146,7 @@ export default class extends Controller {
 
     this.updateUI()
     this.preloadAdjacentPages()
+    return true
   }
 
   updateUI() {
