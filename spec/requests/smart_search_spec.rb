@@ -28,6 +28,91 @@ RSpec.describe "SmartSearch", type: :request do
       end
     end
 
+    context "language switches and prefetch" do
+      [ ["", "/de", "en"], ["/de", "", "de"] ].each do |source, target, language|
+        it "carries only the input from #{language} and can replay a cached result without running a search" do
+          create(:smart_search_query, query: query, locale: language, rag_summary: "Cached in #{language}")
+          expect(SmartSearchQuota).not_to receive(:try_consume!)
+          expect(RagSearch).not_to receive(:smart_search)
+
+          get "#{source}/smart-search", params: { q: query, refinement: "private", query_id: 123, token: "secret" }
+          expect(response.body).to include("Cached in #{language}")
+          links = Nokogiri::HTML(response.body).css(".language-selector a")
+          draft_path = "#{target}/smart-search?#{ { draft: query }.to_query }"
+          expect(links.map { |link| link["href"] }).to eq([draft_path, draft_path])
+          expect(links.map { |link| link["data-turbo-prefetch"] }).to all(eq("false"))
+
+          get draft_path
+          expect(response).to have_http_status(:ok)
+          html = Nokogiri::HTML(response.body)
+          expect(html.at_css('input[name="q"]')["value"]).to eq(query)
+          expect(html.at_css('form[method="get"]')["action"]).to eq("#{target}/smart-search")
+          expect(html.at_css('meta[name="robots"]')["content"]).to include("noindex")
+          expect(html.css("#results")).to be_empty
+          expect(response.body).not_to include("Cached in #{language}")
+
+          get html.at_css("header .language-selector a")["href"]
+          expect(response.body).to include("Cached in #{language}")
+        end
+      end
+
+      it "does not turn non-scalar inputs into a query or a new language link parameter" do
+        expect(SmartSearchQuota).not_to receive(:try_consume!)
+        expect(RagSearch).not_to receive(:smart_search)
+        get smart_search_path, params: { q: ["ignored"], draft: { token: "private" } }
+        html = Nokogiri::HTML(response.body)
+        expect(html.at_css('input[name="q"]')["value"]).to eq("")
+        expect(html.at_css("header .language-selector a")["href"]).to eq("/de/smart-search")
+      end
+
+      it "does not spend quota or start a search on speculative GETs, even with no cache entry" do
+        expect(SmartSearchQuota).not_to receive(:try_consume!)
+        expect(RagSearch).not_to receive(:smart_search)
+        headers = %w[Sec-Purpose X-Sec-Purpose Purpose X-Moz].map { |header| { header => "prefetch" } }
+        headers << { "Sec-Purpose" => "prefetch;prerender" }
+        headers.each do |header|
+          get smart_search_path(q: query, locale: :de), headers: header
+          expect(response).to have_http_status(:no_content)
+        end
+      end
+
+      it "runs an explicit scalar query on a cache miss even with an unrelated Firefox header and ignored draft" do
+        expect(RagSearch).to receive(:smart_search).with(query).and_return(RagSearch::Result.new(rag_payload))
+        get "/de/smart-search", params: { q: query, draft: "x" * 501, refinement: "x" * 301 }, headers: { "X-Moz" => "other" }
+        expect(response).to have_http_status(:ok)
+        expect(SmartSearchQuery.last.locale).to eq("de")
+      end
+
+      it "uses only a scalar draft when q is an array, even with no cache entry" do
+        expect(SmartSearchQuota).not_to receive(:try_consume!)
+        expect(RagSearch).not_to receive(:smart_search)
+        draft = "x" * SmartSearchQuery::MAX_QUERY_LENGTH
+        get "/de/smart-search", params: { q: ["ignored"], draft: draft }
+        expect(response).to have_http_status(:ok)
+        html = Nokogiri::HTML(response.body)
+        expect(html.at_css('input[name="q"]')["value"]).to eq(draft)
+        expect(html.at_css("header .language-selector a")["href"]).to eq("/smart-search?draft=#{draft}")
+        expect(html.css("#results")).to be_empty
+      end
+
+      it "rejects an oversized draft when a non-scalar q is discarded, before looking up or running a search" do
+        expect(SmartSearchQuery).not_to receive(:recent_initial_for)
+        expect(SmartSearchQuota).not_to receive(:try_consume!)
+        expect(RagSearch).not_to receive(:smart_search)
+        get smart_search_path, params: { q: ["x"], draft: "x" * 501 }
+        expect(response).to have_http_status(:unprocessable_content)
+      end
+
+      it "disables Turbo hover prefetch on suggestions and query-bearing teasers" do
+        [smart_search_path, scores_path(q: query)].each do |path|
+          get path
+          links = Nokogiri::HTML(response.body).css('main a[href*="smart-search?q="]')
+          expect(links).not_to be_empty
+          expect(links.map { |link| link["data-turbo-prefetch"] }).to all(eq("false"))
+        end
+      end
+    end
+
     context "happy path" do
       it "counts siblings outside the recommended scores for the parts badge" do
         score = create(:score, :stretta, group_key: "suite", is_group_representative: true)
@@ -344,6 +429,13 @@ RSpec.describe "SmartSearch", type: :request do
       }.not_to change { SmartSearchUsage.where(date: SmartSearchUsage.utc_today).pick(:count).to_i }
 
       expect(response).to have_http_status(:unprocessable_entity)
+    end
+
+    it "does not charge for or send a non-scalar refinement" do
+      expect(SmartSearchUsage).not_to receive(:try_consume!)
+      expect(RagSearch).not_to receive(:smart_refine)
+      post refine_smart_search_path, params: { parent_query_id: parent.id, refinement: ["ignored"] }
+      expect(response).to have_http_status(:unprocessable_content)
     end
 
     it "rejects refinement over 300 chars without consuming quota" do

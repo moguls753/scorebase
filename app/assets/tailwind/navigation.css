@@ -436,6 +436,73 @@ body:has([data-view="results"]) > header {
   line-height: 1;
 }
 
+.language-selector {
+  position: relative;
+}
+
+.language-selector summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.language-selector summary::-webkit-details-marker {
+  display: none;
+}
+
+.language-selector[open] summary {
+  color: var(--color-primary);
+  border-color: var(--color-accent);
+}
+
+.language-selector[open] .mobile-menu-link svg:last-child {
+  transform: rotate(180deg);
+}
+
+.language-options {
+  padding: 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* The header and main normally share a stacking level. */
+body > header:has(.language-selector[open]) {
+  z-index: 30;
+}
+
+header .language-options {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  min-width: 150px;
+  background: var(--color-bg-elevated);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.language-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+}
+
+.language-option[aria-current] {
+  background: var(--color-bg-surface);
+  color: var(--color-primary);
+}
+
+.language-option svg {
+  color: var(--color-accent-hover);
+}
+
+a.language-option:hover,
+a.language-option:focus-visible {
+  background: var(--color-bg-hover);
+}
+
 /* ========================================
    MOBILE RESPONSIVE COMPONENTS
    ======================================== */
@@ -478,16 +545,16 @@ body:has([data-view="results"]) > header {
 }
 
 /* Hamburger animation when active */
-.hamburger--active .hamburger-line:nth-child(1) {
+.hamburger[aria-expanded="true"] .hamburger-line:nth-child(1) {
   transform: translateY(7px) rotate(45deg);
 }
 
-.hamburger--active .hamburger-line:nth-child(2) {
+.hamburger[aria-expanded="true"] .hamburger-line:nth-child(2) {
   opacity: 0;
   transform: scaleX(0);
 }
 
-.hamburger--active .hamburger-line:nth-child(3) {
+.hamburger[aria-expanded="true"] .hamburger-line:nth-child(3) {
   transform: translateY(-7px) rotate(-45deg);
 }
 
@@ -495,17 +562,21 @@ body:has([data-view="results"]) > header {
 .mobile-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(26, 22, 18, 0.7);
-  backdrop-filter: blur(4px);
-  z-index: 40;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s ease;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  background: transparent;
+  color: inherit;
 }
 
-.mobile-overlay--visible {
-  opacity: 1;
-  pointer-events: auto;
+.mobile-overlay::backdrop {
+  background: rgba(26, 22, 18, 0.7);
+  backdrop-filter: blur(4px);
+}
+
+body:has(.mobile-overlay[open]) {
+  overflow: hidden;
 }
 
 /* Mobile Slide-out Menu - Neubrutalist */
@@ -521,13 +592,12 @@ body:has([data-view="results"]) > header {
   z-index: 50;
   display: flex;
   flex-direction: column;
-  transform: translateX(100%);
-  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  animation: mobile-menu-in 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   box-shadow: -6px 0 0 var(--color-border);
 }
 
-.mobile-menu--open {
-  transform: translateX(0);
+@keyframes mobile-menu-in {
+  from { transform: translateX(100%); }
 }
 
 .mobile-menu-header {

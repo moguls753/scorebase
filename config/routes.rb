@@ -29,7 +29,8 @@ Rails.application.routes.draw do
   }
   get "/en", to: redirect("/", status: 301)
 
-  scope "(:locale)", locale: /de/ do
+  prefixed_locales = I18n.available_locales - [I18n.default_locale]
+  scope "(:locale)", locale: Regexp.union(prefixed_locales.map(&:to_s)) do
     # Smart Search BETA — canonical URL for the tool
     get "smart-search", to: "smart_search#show", as: :smart_search
     post "smart-search/feedback", to: "smart_search#feedback", as: :feedback_smart_search
