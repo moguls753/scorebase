@@ -11,7 +11,7 @@
         <span class="stretta-format__price">
           <% if (minimum = minimum_order(edition, order: order)) %>
             <%= t("score.min_quantity_only", count: minimum[:quantity]) %>,
-            <span class="inline-block"><%= t("score.stretta_format.total", total: minimum[:total]) %></span>
+            <span class="inline-block"><%= t("score.order_total", total: minimum[:total]) %></span>
           <% else %>
             <%= format_price(order.unit_price, edition.price_currency) %>
           <% end %>

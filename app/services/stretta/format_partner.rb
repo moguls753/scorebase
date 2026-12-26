@@ -60,8 +60,7 @@ module Stretta
       end
 
       def valid_target?(score)
-        order = order_pricing(score)
-        order.quantity && order.unit_price && score.recommendable_purchase_target?
+        score.recommendable_purchase_target? && order_pricing(score).quotable?
       end
 
       # Refresh can change publisher metadata without rebuilding the group key.

@@ -81,17 +81,25 @@ module ScoresHelper
     format_price(score.display_price, score.price_currency)
   end
 
-  # Free-score edition links use the list price. A conflicting order price must stay unknown.
-  def buy_cta_label(score, order: nil)
-    return nil unless score.commercial?
-    if order && (minimum = minimum_order(score, order: order))
-      return t("score.view_on_stretta") unless minimum[:total]
+  def buy_cta_label(score, order: order_pricing(score), compact: false)
+    return unless score.commercial?
 
-      return t("score.buy_minimum_on_stretta", total: minimum[:total])
+    price = if (minimum = minimum_order(score, order: order))
+      t("score.order_total", total: minimum[:total]) if minimum[:total]
+    else
+      format_price(order.unit_price, score.price_currency)
     end
+    return t("score.view_on_#{score.source}") unless price
 
-    price = order ? format_price(order.unit_price, score.price_currency) : format_score_price(score)
-    price ? t("score.buy_on_#{score.source}", price: price) : t("score.view_on_#{score.source}")
+    compact ? price : t("score.buy_on_#{score.source}", price: price)
+  end
+
+  # A missing base price still allows a plain partner link. Ambiguous order terms need the detail page.
+  def partner_edition_order(edition)
+    return unless edition.recommendable_purchase_target?
+
+    order = order_pricing(edition)
+    order if order.quotable? || order_base_price(edition).nil?
   end
 
   # Check if score has a sale price (original > current)
@@ -123,9 +131,10 @@ module ScoresHelper
     { type: :commercial, text: CURRENCY_SYMBOLS.fetch(score.price_currency, score.price_currency) }
   end
 
-  # nil for a partner whose affiliate redirect is not wired yet — the buy button is
-  # then omitted rather than pointed at the wrong merchant.
+  # A redirect can accept a safe slug that doesn't identify this edition.
   def buy_redirect_path(score)
+    return unless score.recommendable_purchase_target?
+
     case score.source
     when "smd" then smd_redirect_path(smd_id: score.external_id)
     when "stretta" then stretta_redirect_path(id: score.external_id)
@@ -183,7 +192,7 @@ module ScoresHelper
   # plain form otherwise.
   def score_page_title(score)
     if score.commercial? && score.smd_category.present?
-      "#{score.title} for #{score.smd_category} — Sheet Music"
+      t("meta.score_title", title: score.title, category: score.smd_category)
     else
       title = score.display_title
       title += " - #{score.composer}" if score.composer.present?
@@ -194,13 +203,12 @@ module ScoresHelper
   # Generate SEO-optimized meta description for a score page
   # Target: under 155 chars, includes searchable attributes
   # Example: "Moonlight Sonata by Beethoven — C# minor, Piano, Intermediate. Free PDF sheet music."
-  # SMD: "Ezio's Family (from Assassin's Creed II) — Piano, Video Game. Sheet music available."
   def score_meta_description(score)
     parts = []
 
     # Title and composer (required)
     if score.composer.present?
-      parts << "#{score.display_title} by #{score.composer}"
+      parts << t("meta.score_by", title: score.display_title, composer: score.composer)
     else
       parts << score.display_title
     end
@@ -231,8 +239,11 @@ module ScoresHelper
 
     parts << attrs.join(", ") if attrs.any?
 
-    # Value proposition (different for commercial vs free)
-    parts << (score.commercial? ? t("meta.score_cta_#{score.source}") : t("meta.score_cta"))
+    if score.commercial?
+      parts << t("meta.score_cta_#{score.source}") if score.recommendable_purchase_target?
+    elsif score.has_pdf?
+      parts << t("meta.score_cta")
+    end
 
     # Join and truncate to 155 chars
     description = parts.join(" — ")
@@ -457,6 +468,8 @@ module ScoresHelper
 
   # Price fact - always uses :price key with { current:, original?: } hash
   def score_price_fact(score)
+    return unless score.recommendable_purchase_target?
+
     order = order_pricing(score)
     price_data = format_score_price_with_sale(score, order: order)
     return nil unless price_data
@@ -686,13 +699,8 @@ module ScoresHelper
   # Generate JSON-LD structured data for a music composition
   # Returns HTML-safe JSON (safe because .to_json escapes all user input for JSON context)
   def score_json_ld(score)
-    # Commercial partner pages are Products carrying a price Offer (earns price rich
-    # results for buy-intent searches); free scores stay public-domain
-    # MusicCompositions. The Offer names the partner as seller (ScoreBase is an
-    # affiliate, not the merchant). Never emit review/aggregateRating — the partner's
-    # ratings aren't ScoreBase's own, and passing them off risks a site-wide
-    # structured-data penalty.
-    commercial = score.commercial? && score.display_price.to_f.positive?
+    # A missing offer doesn't make a partner edition free. Ratings belong to the partner, not ScoreBase.
+    commercial = score.commercial?
 
     data = {
       "@context" => "https://schema.org",
@@ -709,20 +717,19 @@ module ScoresHelper
     data["isAccessibleForFree"] = true unless commercial
 
     if commercial
-      # Merchant listings require "image" on every Product page, so this can't be conditional.
-      data["image"] = score.thumbnail.presence || "#{request.base_url}/og-image.png"
+      data["image"] = score.thumbnail if score.has_thumbnail?
       data["brand"] = { "@type" => "Brand", "name" => score.brand } if score.brand.present?
     end
 
-    if commercial && (order = order_pricing(score)).unit_price
+    if score.recommendable_purchase_target? && (order = order_pricing(score)).quotable?
       offer = {
         "@type" => "Offer",
         "price" => format("%.2f", order.unit_price),
         "priceCurrency" => score.price_currency,
-        "availability" => "https://schema.org/InStock",
         "url" => request.original_url,
         "seller" => { "@type" => "Organization", "name" => score.partner_name }
       }
+      offer["availability"] = "https://schema.org/InStock" if score.available_for_sale?
       if order.minimum || order.maximum
         offer["eligibleQuantity"] = {
           "@type" => "QuantitativeValue", "minValue" => order.minimum, "maxValue" => order.maximum, "unitCode" => "EA"
@@ -786,7 +793,7 @@ module ScoresHelper
     end
 
     # PDF encoding
-    if score.has_pdf?
+    if !commercial && score.has_pdf?
       data["encoding"] = {
         "@type" => "MediaObject",
         "encodingFormat" => "application/pdf",

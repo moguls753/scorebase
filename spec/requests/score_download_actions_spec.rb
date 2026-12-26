@@ -27,7 +27,7 @@ RSpec.describe "Score download actions", type: :request do
     it "does not turn a #{quantity.inspect} minimum into an order" do
       score = create(:score, :stretta, price_eur: 1.35, stretta_metadata: { "minquantity" => quantity, "bulk_prices" => "invalid" })
       page = score_page(score, :en)
-      expect(offer_for(page)).not_to have_key("eligibleQuantity")
+      expect(product_for(page)).not_to have_key("offers")
       each_placement(page) do |area|
         expect(area.at_css(".dl-btn--buy").text.strip).to eq("Buy on Stretta — €1.35")
         expect(area.css(".dl-hint--warn, .dl-tiers")).to be_empty
@@ -45,17 +45,6 @@ RSpec.describe "Score download actions", type: :request do
     each_placement(page) do |area|
       expect(area.at_css(".dl-btn--buy").text.strip).to eq("View on Stretta")
     end
-  end
-
-  it "keeps the existing edition link on a free score separate from the edition's own order box" do
-    free = create(:score, :pdmx)
-    edition = create(:score, :stretta, price_eur: 1.35, stretta_metadata: { "minquantity" => 6 })
-    ScoreStrettaMatch.create!(score: free, stretta_score: edition, rank: 1)
-    page = score_page(free, :en)
-    link = page.at_css(".pro-editions__buy")
-    expect(link.text.strip).to eq("Buy on Stretta — €1.35")
-    expect(link["data-buy-redirect-placement-value"]).to eq("edition_hero")
-    expect(page.css(".dl-hint--warn, .dl-tiers")).to be_empty
   end
 
   [nil, { value: "" }].each do |bulk_prices|
@@ -94,6 +83,40 @@ RSpec.describe "Score download actions", type: :request do
       fact = score_page(score, :de).at_css(".score-fact-price")
       expect(fact.text.strip).to start_with("1,20 €")
       expect(fact.css("s").map(&:text)).to eq(struck_prices)
+    end
+  end
+
+  [[:smd, { external_id: nil }], [:smd, { external_id: "not-numeric" }], [:smd, { available_for_sale: false }],
+   [:stretta, { available_for_sale: false }], [:stretta, { external_id: "bad", partner_slug: "suite" }],
+   [:stretta, { partner_slug: nil }], [:stretta, { partner_slug: "unsafe/path" }],
+   [:stretta, { partner_slug: "other-nr-93" }], [:stretta, { partner_slug: "42" }],
+   [:stretta, { partner_slug: "nr-42" }], [:stretta, { partner_slug: "x-nr-42" }]].each do |source, change|
+    it "does not advertise a purchase for #{source} with #{change.inspect}" do
+      score = create(:score, source, **{ external_id: "42", partner_slug: "suite-nr-42" }.merge(change))
+      %i[en de].each do |locale|
+        page = score_page(score, locale)
+        product = product_for(page)
+        expect(product).not_to have_key("offers")
+        expect(product).not_to have_key("isAccessibleForFree")
+        expect(page.css(".score-mobile-downloads, .score-downloads-card, [data-buy-redirect-url-value], .score-fact-price")).to be_empty
+        expect(page.at_css('meta[name="description"]')["content"]).to eq(product["description"])
+        expect(product["description"]).not_to match(/free|kostenlos|available|verfügbar|bestellbar|kaufen|buy|view on|ansehen/i)
+      end
+    end
+  end
+
+  %w[suite x-nr-2-for-piano suite-nr-2-nr-42].each do |slug|
+    it "keeps the local buy path and the current edition's offer for the stored slug #{slug}" do
+      score = create(:score, :stretta, external_id: "42", partner_slug: slug)
+      page = score_page(score, :en)
+      expect(offer_for(page)).to include("priceCurrency" => "EUR", "availability" => "https://schema.org/InStock",
+                                        "url" => score_url(score, host: "www.example.com"))
+      each_placement(page) do |area|
+        expect(area.at_css(".dl-btn--buy")["data-buy-redirect-url-value"]).to eq("/go/stretta/42")
+      end
+      get "/go/stretta/42", headers: { "HTTP_REFERER" => offer_for(page)["url"] }
+      expect(response).to have_http_status(:found)
+      expect(URI(response.location).path).to eq("/#{slug}.html")
     end
   end
 
@@ -322,6 +345,8 @@ RSpec.describe "Score download actions", type: :request do
           prices = [{ "amount" => 1, "price" => 0.99 }]
           score = create(:score, :stretta, price_eur: price, stretta_metadata: metadata.merge("bulk_prices" => prices))
           page = score_page(score, locale)
+          expect(product_for(page)).not_to have_key("offers")
+          expect(product_for(page)).not_to have_key("isAccessibleForFree")
           expect(page.css(".score-fact-price")).to be_empty
           each_placement(page) do |area|
             expect(area.at_css(".dl-btn--buy").text.strip).to eq(locale == :de ? "Bei Stretta ansehen" : "View on Stretta")
@@ -330,22 +355,41 @@ RSpec.describe "Score download actions", type: :request do
         end
       end
 
-      it "omits buying and order information for unavailable scores" do
-        score = create(:score, :stretta, available_for_sale: false, stretta_metadata: metadata)
-        expect(score_page(score, locale).css(".dl-btn--buy, .dl-hint--warn, .dl-bulk")).to be_empty
+      it "keeps a valid Stretta action and price at unknown availability without claiming stock or delivery formats" do
+        score = create(:score, :stretta, available_for_sale: nil, price_eur: 1.35, stretta_metadata: { "product_type" => "physical" })
+        page = score_page(score, locale)
+        expect(offer_for(page)).to include("price" => "1.35")
+        expect(offer_for(page)).not_to have_key("availability")
+        expect(product_for(page)).not_to have_key("image")
+        description = page.at_css('meta[name="description"]')["content"]
+        expect(description).to eq(product_for(page)["description"])
+        expect(description).not_to match(/digital|print|gedruckt|available|verfügbar|bestellbar/i)
+        each_placement(page) do |area|
+          expect(area.at_css(".dl-btn--buy").text.strip).to eq(buy_label)
+        end
       end
 
       it "keeps SMD pricing in dollars without Stretta order information" do
         score = create(:score, :smd, price_usd: 3.75, stretta_metadata: metadata)
-        each_placement(score_page(score, locale)) do |area|
+        page = score_page(score, locale)
+        expect(offer_for(page)).to include("price" => "3.75", "priceCurrency" => "USD")
+        expect(offer_for(page)).not_to have_key("availability")
+        expect(page.at_css('meta[name="description"]')["content"]).not_to match(/digital|available|verfügbar|download|PDF/i)
+        each_placement(page) do |area|
           expect(area.at_css(".dl-btn--buy").text.strip).to eq(locale == :de ? "Bei SMD kaufen — $3.75" : "Buy on SMD — $3.75")
           expect(area.css(".dl-hint--warn, .dl-bulk")).to be_empty
         end
       end
 
       it "keeps free download links without buying or order information" do
-        score = create(:score, :pdmx)
-        each_placement(score_page(score, locale)) do |area|
+        score = create(:score, :pdmx, price_eur: 1.35, available_for_sale: true)
+        page = score_page(score, locale)
+        data = page.css('script[type="application/ld+json"]').map { |script| JSON.parse(script.text) }
+        composition = data.find { |entry| entry["@type"] == "MusicComposition" }
+        expect(composition).to include("isAccessibleForFree" => true, "encoding" => include("encodingFormat" => "application/pdf"))
+        expect(composition).not_to have_key("offers")
+        expect(page.at_css('meta[name="description"]')["content"]).to include(locale == :de ? "Kostenlose PDF-Noten." : "Free PDF sheet music.")
+        each_placement(page) do |area|
           expect(area.css(".dl-btn").map { |link| link["href"] }).to match_array(
             %w[pdf mid mxl].map { |format| file_score_path(score, format, download: true, locale: (:de if locale == :de)) }
           )

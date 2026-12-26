@@ -347,13 +347,13 @@ RSpec.describe 'Scores' do
       end
     end
 
-    describe 'JSON-LD by pricing (Product vs MusicComposition)' do
+    describe 'JSON-LD by source (Product vs MusicComposition)' do
       def json_ld(body)
         m = body.match(%r{<script type="application/ld\+json">\s*(.+?)\s*</script>}m)
         JSON.parse(m[1])
       end
 
-      it 'emits Product + Offer with the price for a commercial SMD score' do
+      it 'quotes a priced SMD edition without inventing stock availability' do
         smd = create(:score, :smd, title: 'Crazy Train', price_usd: 79.49)
 
         get score_path(id: smd.id)
@@ -361,7 +361,8 @@ RSpec.describe 'Scores' do
 
         expect(data['@type']).to eq('Product')
         expect(data['offers']).to include('price' => '79.49', 'priceCurrency' => 'USD')
-        expect(data['offers']['availability']).to eq('https://schema.org/InStock')
+        expect(data['offers']).not_to have_key('availability')
+        expect(data['image']).to eq(smd.preview_image_url)
         expect(data).not_to have_key('isAccessibleForFree')
         expect(data).not_to have_key('review')
         expect(data).not_to have_key('aggregateRating')
@@ -375,14 +376,36 @@ RSpec.describe 'Scores' do
 
         expect(data['@type']).to eq('MusicComposition')
         expect(data['isAccessibleForFree']).to be true
+        expect(data).not_to have_key('offers')
+        expect(data).not_to have_key('encoding')
+        expect(Nokogiri::HTML(response.body).at_css('meta[name="description"]')['content']).not_to include('PDF')
       end
 
-      it 'falls back to MusicComposition for a priceless SMD score' do
-        smd = create(:score, :smd, title: 'No Price', price_usd: 0)
+      [nil, 0, -1].each do |price|
+        it "keeps an SMD edition with price #{price.inspect} commercial and links to the partner without quoting a price" do
+          smd = create(:score, :smd, title: 'No Price', price_usd: price, price_eur: 12.99)
 
-        get score_path(id: smd.id)
+          get score_path(id: smd.id)
 
-        expect(json_ld(response.body)['@type']).to eq('MusicComposition')
+          data = json_ld(response.body)
+          expect(data['@type']).to eq('Product')
+          expect(data).not_to have_key('isAccessibleForFree')
+          expect(data).not_to have_key('offers')
+          page = Nokogiri::HTML(response.body)
+          expect(page.css('.dl-btn--buy').map { |link| link.text.strip }).to eq(['View on SMD'] * 2)
+          expect(page.css('.score-fact-price')).to be_empty
+        end
+      end
+
+      it 'does not promote a partner file path to a free download when the edition is delisted' do
+        edition = create(:score, :stretta, :with_pdf, available_for_sale: false)
+        get score_path(id: edition.id)
+
+        data = json_ld(response.body)
+        expect(data['@type']).to eq('Product')
+        expect(data).not_to have_key('encoding')
+        expect(data).not_to have_key('license')
+        expect(Nokogiri::HTML(response.body).css('.dl-btn, a[href*="/file/"]')).to be_empty
       end
     end
 
@@ -453,11 +476,14 @@ RSpec.describe 'Scores' do
       end
 
       it 'renders the German priced CTA on the /de SMD page' do
-        smd = create(:score, :smd, title: 'Crazy Train', price_usd: 64.79)
+        smd = create(:score, :smd, title: 'Crazy Train', composer: 'Test', smd_category: 'Jazz Ensemble', price_usd: 64.79)
 
         get score_path(id: smd.id, locale: 'de')
 
         expect(response.body).to include('Bei SMD kaufen — $64.79')
+        page = Nokogiri::HTML(response.body)
+        expect(page.at_css('title').text).to eq('Crazy Train für Jazz Ensemble — Noten | ScoreBase')
+        expect(page.at_css('meta[name="description"]')['content']).to eq('Crazy Train von Test — Jazz Ensemble — Bei Sheet Music Direct ansehen.')
       end
     end
 

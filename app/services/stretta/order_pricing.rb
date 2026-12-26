@@ -3,6 +3,11 @@
 module Stretta
   module OrderPricing
     Order = Data.define(:quantity, :unit_price, :maximum, :tiers) do
+      # A base price can still be displayed when the minimum is invalid, but it isn't an order quote.
+      def quotable?
+        !quantity.nil? && !unit_price.nil?
+      end
+
       # A single copy is an order too, but not a minimum to advertise.
       def minimum
         quantity if quantity && quantity > 1
@@ -31,8 +36,8 @@ module Stretta
     end
 
     def order_pricing(score)
-      base = score.display_price
-      return Order.new(nil, nil, nil, {}) unless base&.positive? && base.finite?
+      base = order_base_price(score)
+      return Order.new(nil, nil, nil, {}) unless base
 
       metadata = score.stretta_metadata if score.stretta? && score.stretta_metadata.is_a?(Hash)
       minimum = metadata&.dig("minquantity")
@@ -47,6 +52,11 @@ module Stretta
     end
 
     private
+
+    def order_base_price(score)
+      price = score.display_price
+      price if price&.positive? && price.finite?
+    end
 
     def bulk_prices(tiers)
       return {} unless tiers.is_a?(Array)

@@ -41,7 +41,7 @@ class ScoresController < ApplicationController
 
     increment_views unless bot? || prefetch?
     @choral_voicings = SmdChoralVoicings.for(@score) if @score.smd?
-    @stretta_format = Stretta::FormatPartner.for(@score) if @score.stretta? && @score.purchasable?
+    @stretta_format = Stretta::FormatPartner.for(@score) if @score.stretta? && @score.recommendable_purchase_target?
   end
 
   # NOTE: Hybrid file serving - three approaches by design:

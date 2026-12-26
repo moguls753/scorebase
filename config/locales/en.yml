@@ -90,9 +90,11 @@ en:
   meta:
     title: "ScoreBase — Sheet Music Search"
     description: "Search and discover thousands of music scores from all major archives."
+    score_title: "%{title} for %{category} — Sheet Music"
+    score_by: "%{title} by %{composer}"
     score_cta: "Free PDF sheet music."
-    score_cta_smd: "Digital sheet music available for purchase."
-    score_cta_stretta: "Printed and digital editions available to order."
+    score_cta_smd: "View on Sheet Music Direct."
+    score_cta_stretta: "View on Stretta Music."
     page_count:
       one: "%{count} page"
       other: "%{count} pages"
@@ -306,15 +308,14 @@ en:
     # Stretta (commercial) scores
     view_on_stretta: "View on Stretta"
     buy_on_stretta: "Buy on Stretta — %{price}"
-    buy_minimum_on_stretta: "Buy on Stretta — %{total} total"
+    order_total: "%{total} total"
     stretta_hint: "Publisher edition from Stretta Music"
     stretta_format:
       heading: "Edition"
       print: "Print edition"
       download: "Digital edition"
-      total: "%{total} total"
     publisher_editions: "Publisher Editions"
-    publisher_editions_trust: "Printed and digital editions from classical publishers, via Stretta Music."
+    publisher_editions_trust: "Source: Stretta Music"
     min_quantity: "Min. %{count} copies at %{unit_price} each"
     min_quantity_only: "Min. %{count} copies"
     unit_price: "Price per copy"
@@ -361,7 +362,7 @@ en:
         vocal: "Vocals"
         other: "Other"
     professional_editions: "Professional Editions"
-    professional_editions_trust: "Officially licensed · instant PDF"
+    professional_editions_trust: "Source: Sheet Music Direct"
     recommended_edition: "Recommended"
 
   # About Page
