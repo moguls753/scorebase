@@ -171,6 +171,13 @@ RSpec.describe ScoresHelper, type: :helper do
       expect(parent['item']).to end_with('/composers/bruckner-anton')
     end
 
+    it 'does not attribute a score to another composer sharing the same slug' do
+      allow(HubDataBuilder).to receive(:find_by_slug).with(:composers, 'rene-test').and_return('René Test')
+      score = create(:score, composer: 'Rene Test')
+
+      expect(crumbs(score)['itemListElement'].size).to eq(2)
+    end
+
     it 'prefers the artist hub over the composer hub for an SMD score' do
       allow(HubDataBuilder).to receive(:find_by_slug).with(:artists, 'ozzy-osbourne').and_return('Ozzy Osbourne')
       score = create(:score, :smd, title: 'Crazy Train', artist: 'Ozzy Osbourne', composer: 'Osbourne, Ozzy')

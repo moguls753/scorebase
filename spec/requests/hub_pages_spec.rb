@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rails_helper"
+require "active_record/testing/query_assertions"
 
 RSpec.describe "HubPages" do
   describe "hub copy" do
@@ -374,6 +375,145 @@ RSpec.describe "HubPages" do
   end
 
   describe "GET /ensembles/:slug" do
+    describe "instrument filter options" do
+      include ActiveRecord::Assertions::QueryAssertions
+
+      before do
+        allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
+      end
+
+      def band_score(instruments, source: :smd, **attributes)
+        create(:score, source, smd_category: "Concert Band", composer: "Local Arranger",
+               title: "Parade", instruments: instruments, **attributes)
+      end
+
+      def option_values(id)
+        response.parsed_body.css("select##{id} option").map { |option| option["value"] }.compact_blank
+      end
+
+      it "offers exactly the visible instruments for the local composer and title, ignoring the instrument itself" do
+        rep = band_score("Flute, English Horn, Harpsichord, Contrabassoon, Cornetto", group_key: "set", is_group_representative: true)
+        bass = band_score("Solo Bass, Double Reed", source: :stretta, group_key: "bass", is_group_representative: true, available_for_sale: false)
+        band_score("Violin", title: "Overture")
+        band_score("Flute, Piano", composer: "Other Arranger")
+        band_score("Flute", composer: "Third Arranger", title: "Overture")
+        band_score("Trumpet", composer: nil)
+        band_score("Organ", group_key: "set", is_group_representative: false)
+        band_score("Cello", duplicate_of: rep)
+        band_score("Oboe", source: :stretta, group_key: "copy", is_group_representative: true, duplicate_of: rep)
+        band_score("Tuba", deleted_at: Time.current)
+        band_score("Viola", smd_category: "Orchestra")
+
+        scope = Score.active.deduplicate_arrangements.where(smd_category: "Concert Band", composer: "Local Arranger").search_by_title("parade")
+        expected = HubDataBuilder::VALID_INSTRUMENTS.map(&:parameterize).select { |slug| scope.by_instrument(slug).exists? }
+        filters = { slug: "concert-band", composer: "local-arranger", q: "parade", genre: "motet" }
+        get ensemble_path(**filters, instrument: "flute", locale: :de)
+
+        expect(response.parsed_body.css("#scores a.mm-card").pluck("href")).to eq([score_path(id: rep.id, locale: :de)])
+        expect(option_values("filter-instrument")).to eq(expected)
+        expect(option_values("mobile-instrument")).to eq(expected)
+        expect(response.parsed_body.at_css("#filter-instrument option[selected]").text).to eq("Flöte")
+        expect(option_values("filter-composer")).to contain_exactly("local-arranger", "other-arranger")
+
+        get ensemble_path(**filters, instrument: "double-bass", locale: nil), headers: { "Turbo-Frame" => "scores" }
+        expect(response.parsed_body.css("#scores a.mm-card").pluck("href")).to eq([score_path(id: bass.id)])
+        expect(option_values("filter-instrument")).to eq(expected)
+        expect(response.parsed_body.at_css("#scores #filter-instrument option[selected]").text).to eq("Double Bass")
+      end
+
+      it "submits the selected composer outside the current top 50 on desktop and mobile" do
+        50.times { |i| 2.times { band_score("Trumpet", composer: "Other #{i}") } }
+        band_score("Trumpet")
+        target = band_score("Flute")
+        band_score("Flute", composer: "Someone Else")
+
+        get ensemble_path(slug: "concert-band", composer: "local-arranger", instrument: "trumpet", q: "parade", sort: "title")
+        forms = response.parsed_body.css("#scores form").select { |form| form.at_css("select[name=instrument]") }
+        expect(forms.size).to eq(2)
+        forms.each do |form|
+          options = form.css("select[name=composer] option")
+          expect(options.pluck("value").compact_blank.size).to eq(51)
+          expect(form.at_css("select[name=instrument] option[value=flute]")).to be_present
+          fields = form.css("input[type=hidden]").to_h { |input| [input["name"], input["value"]] }
+          fields["composer"] = form.at_css("select[name=composer] option[selected]")&.[]("value")
+          get form["action"], params: fields.merge("instrument" => "flute"), headers: { "Turbo-Frame" => "scores" }
+
+          expect(response.parsed_body.css("#scores a.mm-card").pluck("href")).to eq([score_path(id: target.id)])
+        end
+      end
+
+      it "keeps a known composer when only a different composer matches the instrument" do
+        5.times { band_score("Piano") }
+        band_score("Violin", composer: "Other Arranger")
+        ComposerMapping.create!(original_name: "Local Arranger", normalized_name: "Local Arranger")
+        filters = { slug: "concert-band", composer: "local-arranger", instrument: "violin" }
+
+        get ensemble_path(**filters)
+
+        expect(response).to have_http_status(:success)
+        expect(response.parsed_body.css("#scores a.mm-card")).to be_empty
+        expect(option_values("filter-instrument")).to eq(["piano"])
+        expect(option_values("filter-composer")).to eq(%w[other-arranger local-arranger])
+
+        get ensemble_path(**filters, page: 2)
+        expect(response).to have_http_status(:not_found)
+      end
+
+      it "keeps genuine occurrences alongside decoys but never combines words from separate scores" do
+        band_score("Flute, Lute, English Horn, Baritone Horn, Harpsichord, Harp")
+        band_score("Cornetto, Cornet, Contrabassoon, Bassoon")
+        band_score("Double Reed")
+        band_score("Solo Bass")
+        band_score(nil)
+
+        get ensemble_path(slug: "concert-band")
+
+        expect(option_values("filter-instrument")).to contain_exactly(
+          "flute", "lute", "english-horn", "horn", "harpsichord", "harp", "cornet", "contrabassoon", "bassoon"
+        )
+      end
+
+      it "follows the same local slug winner as the cards, even when the global hub resolves differently" do
+        instruments = { "Same-Name" => "piano", "Same Name" => "organ" }
+        instruments.each { |name, instrument| 5.times { band_score(instrument, composer: name) } }
+        10.times { band_score("Viola", composer: "Same.Name", smd_category: "Orchestra") }
+        ComposerMapping.create!(original_name: "Same.Name", normalized_name: "Same.Name")
+        expect(HubDataBuilder.find_by_slug(:composers, "same-name")).to eq("Same.Name")
+
+        get ensemble_path(slug: "concert-band", composer: "same-name")
+
+        cards = response.parsed_body.css("#scores a.mm-card p").map { |p| p.text.strip }
+        expect(cards.size).to eq(5)
+        expect(cards.uniq.size).to eq(1)
+        expect(option_values("filter-instrument")).to eq([instruments.fetch(cards.first)])
+      end
+
+      it "shares only effectively unfiltered options on a cache miss and hit, ignoring the old key" do
+        5.times { band_score("Piano") }
+        band_score("Organ", composer: nil)
+        5.times { band_score("Viola", composer: "Elsewhere", smd_category: "Orchestra") }
+        ComposerMapping.create!(original_name: "Elsewhere", normalized_name: "Elsewhere")
+        Rails.cache.write("hub/filters/ensemble/concert-band", { instruments: [], composers: [] })
+        expect(HubDataBuilder).not_to receive(:composers)
+        facet_queries = /SELECT DISTINCT "scores"\."instruments"|GROUP BY "scores"\."composer"/
+
+        assert_queries_match(facet_queries, count: 2) do
+          get ensemble_path(slug: "concert-band", composer: "unknown")
+        end
+        expect(option_values("filter-instrument")).to eq(%w[piano organ])
+
+        assert_no_queries_match(facet_queries) do
+          get ensemble_path(slug: "concert-band", locale: :de)
+          expect(option_values("filter-instrument")).to eq(%w[piano organ])
+          get ensemble_path(slug: "concert-band", composer: "elsewhere")
+          expect(option_values("filter-instrument")).to eq(%w[piano organ])
+        end
+
+        get ensemble_path(slug: "concert-band", composer: "local-arranger")
+        expect(option_values("filter-instrument")).to eq(["piano"])
+      end
+    end
+
     it "returns success and lists reps of that category with buyer-query title" do
       12.times { create(:score, :smd, smd_category: "Concert Band", title: "Concert Band Rep") }
 
@@ -483,6 +623,16 @@ RSpec.describe "HubPages" do
 
       expect(instrument_row(response.body).css("a").map { |a| a["href"] })
         .to contain_exactly("/genres/motet/piano", "/genres/motet/violin")
+    end
+
+    it "keeps working sibling links when hidden parts would lead to a 404" do
+      motet_with(%w[Organ Piano])
+      create_list(:score, 15, :smd, genre: "Motet", genre_status: "normalized", instruments: "Horn",
+                  group_key: "suite", is_group_representative: false)
+
+      get genre_instrument_path(genre_slug: "motet", instrument_slug: "organ")
+
+      expect(instrument_row(response.body).css("a").pluck("href")).to eq(["/genres/motet/piano"])
     end
 
     it "hides the row when the current instrument leaves fewer than two links" do

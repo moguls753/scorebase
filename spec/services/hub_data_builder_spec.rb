@@ -13,7 +13,7 @@ RSpec.describe HubDataBuilder do
     it "caches all hub data types" do
       described_class.warm_all
 
-      expect(Rails.cache.read("hub/composers")).to be_an(Array)
+      expect(Rails.cache.read(described_class::COMPOSERS_KEY)).to be_an(Array)
       expect(Rails.cache.read("hub/genres")).to be_an(Array)
       expect(Rails.cache.read("hub/instruments")).to be_an(Array)
       expect(Rails.cache.read("hub/periods")).to be_an(Array)
@@ -46,6 +46,31 @@ RSpec.describe HubDataBuilder do
   describe ".top_instruments_for" do
     it "returns no links for a noncanonical period on a cache miss" do
       expect(described_class.top_instruments_for(:period, "Contemporary")).to eq([])
+    end
+
+    it "keeps the route's composer in the directory, XML input and warm instrument cache" do
+      ["Rene Test", "René Test"].each do |name|
+        ComposerMapping.create!(original_name: name, normalized_name: name)
+      end
+      create_list(:score, 11, composer: "René Test", instruments: "Voice")
+      create_list(:score, 10, composer: "Rene Test", instruments: "Piano")
+
+      [false, true].each do |warm|
+        described_class.warm_all if warm
+        expect(described_class.composers.pluck(:name)).to eq(["René Test"])
+        expect(described_class.find_by_slug(:composers, "rene-test")).to eq("René Test")
+        expect(described_class.top_instruments_for(:composer, "Rene Test").pluck(:slug)).to eq(["piano"])
+        expect(described_class.top_instruments_for(:composer, "René Test").pluck(:slug)).to eq(["voice"])
+      end
+    end
+
+    it "skips hidden parts before taking the limit but preserves a serving five-card target" do
+      create_list(:score, 11, :smd, composer: "Alice", instruments: "Trumpet", group_key: "suite", is_group_representative: false)
+      create_list(:score, 5, composer: "Alice", instruments: "Guitar")
+      create_list(:score, 5, :smd, composer: "Alice", instruments: "Guitar", group_key: "duet", is_group_representative: false)
+      create_list(:score, 9, composer: "Alice", instruments: "Violin")
+
+      expect(described_class.top_instruments_for(:composer, "Alice", limit: 1).pluck(:slug, :count)).to eq([["guitar", 5]])
     end
 
     it "counts the same matches as FTS in one cold query and caches the full ranking" do
