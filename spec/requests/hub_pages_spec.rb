@@ -129,6 +129,20 @@ RSpec.describe "HubPages" do
     end
   end
 
+  describe "GET /christmas/horn" do
+    it "checks the live raw threshold, excludes decoys and filters visible cards by title" do
+      create(:score, title: "Christmas Air", instruments: "English Horn")
+      create_list(:score, 4, tags: "Christmas", instruments: "Horn")
+      get "/christmas/horn"
+      expect(response).to have_http_status(:not_found)
+
+      create(:score, title: "Christmas Tune", instruments: "Baritone Horn")
+      get "/de/christmas/horn", params: { q: "Tune" }
+      expect(response).to have_http_status(:success)
+      expect(Nokogiri::HTML(response.body).css("a.mm-card h3").map { |h| h.text.strip }).to eq(["Christmas Tune"])
+    end
+  end
+
   describe "GET /christmas/choir" do
     it "keeps composer ties in ID order when filtering by title" do
       create(:score, title: "Christmas Day", voicing: "SATB", views: 20)
@@ -549,6 +563,22 @@ RSpec.describe "HubPages" do
       create(:score, instruments: "Piano", pedagogical_grade: "Grade 4")
       get "/piano/intermediate"
       expect(response).to have_http_status(:success)
+    end
+
+    it "uses the cached size only for planning, never to skip live filters, sorting or pagination" do
+      create_list(:score, 10, instruments: "Piano", title: "Zulu", views: 10)
+      create(:score, instruments: "Piano", title: "Adagio", views: 1)
+      Rails.cache.write("hub/count/instrument/piano", 20_000)
+      titles = -> { Nokogiri::HTML(response.body).css("a.mm-card h3").map { |h| h.text.strip } }
+
+      get "/instruments/piano"
+      expect(titles.call.last).to eq("Adagio")
+      get "/instruments/piano", params: { sort: "title" }
+      expect(titles.call.first).to eq("Adagio")
+      get "/instruments/piano", params: { q: "Adagio" }
+      expect(titles.call).to eq(["Adagio"])
+      get "/instruments/piano", params: { page: 2 }
+      expect(response).to have_http_status(:not_found)
     end
 
     it "keeps tied popular scores in order across difficulty pages and applies filters" do

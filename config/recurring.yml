@@ -35,6 +35,12 @@ production:
     queue: default
     schedule: every day at 4am
 
+  # Leave headroom before the 12-hour count and facet entries expire.
+  warm_large_hubs:
+    queue: default
+    command: "HubDataBuilder.warm_large_hubs"
+    schedule: "20 */8 * * *"
+
   purge_deleted_scores:
     class: PurgeDeletedScoresJob
     queue: default

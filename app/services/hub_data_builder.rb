@@ -10,6 +10,7 @@
 class HubDataBuilder
   CACHE_TTL = 1.week
   CACHE_FALLBACK_TTL = 1.day
+  DETAIL_TTL = 12.hours
   THRESHOLD = 10
 
   # Leaving the sitemap is reversible, a 404 is not: it deindexes a URL that returns on the next import.
@@ -174,6 +175,65 @@ class HubDataBuilder
       end
     end
 
+    def cached_count(key, force: false, &block)
+      Rails.cache.fetch("hub/count/#{key}", expires_in: DETAIL_TTL, force:, &block)
+    end
+
+    def cached_filters(key, force: false, &block)
+      Rails.cache.fetch("hub/filters/#{key}", expires_in: DETAIL_TTL, force:, &block)
+    end
+
+    # Refresh the expensive unfiltered metadata, never the live card ranking.
+    def warm_large_hubs
+      instruments.each do |item|
+        next if item[:count] < Score::DENSE_HUB_MIN
+
+        name = item[:name]
+        warm_detail("instrument/#{item[:slug]}", Score.active.by_instrument(name))
+        next unless Score::LARGE_FTS_INSTRUMENTS.include?(name.downcase)
+
+        DIFFICULTY_ORDER.each do |level|
+          warm_detail("instrument-difficulty/#{item[:slug]}/#{level}", Score.instrument_difficulty_hub(name, level))
+        end
+      end
+      periods.each do |item|
+        next if item[:count] < Score::DENSE_HUB_MIN
+
+        scope = Score.active.by_period(item[:name])
+        warm_detail("period/#{item[:slug]}", scope, period: true)
+        # Combination pages count visible cards, unlike the raw cross-link counts.
+        instrument_counts(scope.deduplicate_arrangements).each do |instrument, count|
+          next if count < SERVE_THRESHOLD
+
+          cached_count("period-instrument/#{item[:slug]}/#{instrument.parameterize}", force: true) { count }
+        end
+      end
+    end
+
+    # Each facet applies the other filters but not its own.
+    def instrument_filters(scope, composer_slug: nil, genre: nil)
+      composers = scope.by_genre(genre).where.not(composer: [nil, ""])
+                       .group(:composer).order(Arel.sql("COUNT(*) DESC")).limit(50).pluck(:composer)
+      scope = scope.where(composer: find_by_slug(:composers, composer_slug)) if composer_slug.present?
+      genres = scope.where.not(genre: [nil, ""]).distinct.pluck(:genre).map(&:downcase)
+      {
+        composers: composers.map { |name| { name:, slug: name.parameterize } },
+        genres: VALID_GENRES.filter_map do |name|
+          { name:, slug: name.parameterize } if genres.any? { |value| value.include?(name.downcase) }
+        end
+      }
+    end
+
+    def period_filters(scope, instrument: nil, composer_slug: nil, genre: nil)
+      options = instrument_filters(scope.by_instrument(instrument), composer_slug:, genre:)
+      scope = scope.where(composer: find_by_slug(:composers, composer_slug)) if composer_slug.present?
+      values = scope.by_genre(genre).where.not(instruments: [nil, ""]).distinct.pluck(:instruments).map(&:downcase)
+      options[:instruments] = VALID_INSTRUMENTS.filter_map do |name|
+        { name: name.titleize, slug: name.parameterize } if values.any? { |value| value.include?(name) }
+      end
+      options
+    end
+
     # Pre-warm all caches (called by HubCacheWarmJob)
     def warm_all
       Rails.logger.info "[HubDataBuilder] Starting cache warm..."
@@ -255,6 +315,14 @@ class HubDataBuilder
 
     private
 
+    def warm_detail(key, scope, period: false)
+      count = scope.count
+      return if count < SERVE_THRESHOLD
+
+      cached_count(key, force: true) { count }
+      cached_filters(key, force: true) { period ? period_filters(scope) : instrument_filters(scope) }
+    end
+
     def build_top_instruments_for(type, name)
       base_scope = case type
       when :period then Score.active.by_period(name)
@@ -263,18 +331,20 @@ class HubDataBuilder
       else return []
       end
 
-      # One pass over this hub, including on a cold cache or a serve-only page.
-      aggregates = VALID_INSTRUMENTS.map do |instrument|
-        Score.arel_table[:id].count.filter(Score.hub_instrument_predicate(instrument))
-      end
-      counts = base_scope.pick(*aggregates)
-      return [] unless counts
-
-      VALID_INSTRUMENTS.zip(counts).filter_map do |instrument, count|
+      instrument_counts(base_scope).filter_map do |instrument, count|
         next if count < THRESHOLD
 
         { name: instrument.titleize, slug: instrument.parameterize, count: count }
       end.sort_by { |item| -item[:count] }
+    end
+
+    # One pass over the hub instead of one query per instrument.
+    def instrument_counts(scope)
+      aggregates = VALID_INSTRUMENTS.map do |instrument|
+        Score.arel_table[:id].count.filter(Score.hub_instrument_predicate(instrument))
+      end
+      counts = scope.pick(*aggregates)
+      counts ? VALID_INSTRUMENTS.zip(counts) : []
     end
 
     def build_periods_for_instrument(instrument_name)

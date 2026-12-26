@@ -21,6 +21,28 @@ RSpec.describe HubDataBuilder do
     end
   end
 
+  describe ".warm_large_hubs" do
+    it "refreshes broad hub metadata, counting only visible cards for period combinations" do
+      allow(described_class).to receive(:instruments).and_return([
+        { name: "Piano", slug: "piano", count: 20_000 }, { name: "Horn", slug: "horn", count: 6 }
+      ])
+      allow(described_class).to receive(:periods).and_return([{ name: "Modern", slug: "modern", count: 20_000 }])
+      scores = create_list(:score, 6, instruments: "Piano, Horn", period: "20th Century", pedagogical_grade: "Grade 4",
+                           composer: "Example", genre: "Motet", genre_status: "normalized")
+      scores.last.update!(duplicate_of: scores.first)
+      Rails.cache.write("hub/count/instrument/piano", 9)
+
+      described_class.warm_large_hubs
+
+      expect(Rails.cache.read("hub/count/instrument/piano")).to eq(6)
+      expect(Rails.cache.read("hub/count/instrument-difficulty/piano/intermediate")).to eq(6)
+      expect(Rails.cache.read("hub/count/period-instrument/modern/piano")).to eq(5)
+      expect(Rails.cache.read("hub/count/instrument/horn")).to be_nil
+      expect(Rails.cache.read("hub/filters/instrument/piano")[:composers].pluck(:name)).to eq(["Example"])
+      expect(Rails.cache.read("hub/filters/period/modern")[:instruments].pluck(:name)).to contain_exactly("Piano", "Horn")
+    end
+  end
+
   describe ".top_instruments_for" do
     it "returns no links for a noncanonical period on a cache miss" do
       expect(described_class.top_instruments_for(:period, "Contemporary")).to eq([])

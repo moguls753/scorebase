@@ -479,10 +479,41 @@ class Score < ApplicationRecord
     matched.where(instruments_without(decoys).matches("%#{needle}%"))
   }
 
+  # The existing hub count is only a plan hint. On sparse hubs or deep pages
+  # walking the views index to find enough cards can cost more than sorting.
+  DENSE_HUB_MIN = 12_000
+  DENSE_HUB_PAGES = 5
+  LARGE_FTS_INSTRUMENTS = %w[piano voice keyboard].freeze
+
+  def self.dense_hub_page?(count, page)
+    count >= DENSE_HUB_MIN && page.to_i <= DENSE_HUB_PAGES
+  end
+
+  scope :by_views_index, -> { from("scores INDEXED BY index_scores_on_views") }
+
+  scope :popular_period_instrument, ->(count:, page:) {
+    # These counts already exclude hidden arrangements. Even smaller intersections
+    # benefit on the first two pages, before the views scan gets too deep.
+    early = count >= 5_000 && page.to_i <= 2
+    source = (early || Score.dense_hub_page?(count, page)) ? by_views_index : all
+    # Preserve the period index's variant and rowid order for tied cards.
+    source.order(views: :desc, period: :asc, id: :asc)
+  }
+
+  def self.popular_instrument_hub(instrument, count:, page:)
+    # Test the ranked rows directly instead of materializing all FTS hits.
+    scope = if dense_hub_page?(count, page)
+      active.by_views_index.where(hub_instrument_predicate(instrument))
+    else
+      active.by_instrument(instrument)
+    end
+    scope.order(views: :desc, id: :asc)
+  end
+
   def self.instrument_difficulty_hub(instrument, difficulty)
-    # Beginner is narrow; piano and voice have very large FTS hit lists.
+    # Beginner is narrow; these instruments have very large FTS hit lists.
     # Keep deleted_at outside the ID subquery so SQLite starts with the grade index.
-    if difficulty == "beginner" || %w[piano voice].include?(instrument.downcase)
+    if difficulty == "beginner" || LARGE_FTS_INSTRUMENTS.include?(instrument.downcase)
       matches = by_difficulty(difficulty).where(hub_instrument_predicate(instrument))
       active.where(id: matches.select(:id))
     else
@@ -492,19 +523,19 @@ class Score < ApplicationRecord
 
   def self.popular_difficulty_hub(instrument, difficulty, page:)
     scope = instrument_difficulty_hub(instrument, difficulty)
-    last_views_page = case [instrument.downcase, difficulty]
-    when %w[piano intermediate] then 2
-    when %w[voice elementary] then 1
+    # Keep each hub's existing tie order across the switch back to the grade index.
+    last_views_page, tie_order = case [instrument.downcase, difficulty]
+    when %w[piano intermediate] then [DENSE_HUB_PAGES, :desc]
+    when %w[piano elementary], %w[piano advanced], %w[piano expert], %w[keyboard elementary] then [DENSE_HUB_PAGES, :asc]
+    when %w[voice elementary] then [1, :desc]
+    when %w[voice intermediate], %w[voice advanced] then [2, :asc]
     else return scope.order_by_popularity
     end
 
-    # A views scan can stop early on these dense pages. Keep the same
-    # tie order when later pages switch back to the grade index.
     if page.to_i <= last_views_page
-      scope = active.from("scores INDEXED BY index_scores_on_views")
-                    .by_difficulty(difficulty).where(hub_instrument_predicate(instrument))
+      scope = active.by_views_index.by_difficulty(difficulty).where(hub_instrument_predicate(instrument))
     end
-    scope.order_by_popularity.order(id: :desc)
+    scope.order(views: :desc, id: tie_order)
   end
 
   # On a narrow hub, test its rows rather than materializing every catalogue-wide FTS hit.
@@ -941,9 +972,19 @@ class Score < ApplicationRecord
 
   # Sorting scopes
   # Popularity = views only. Favorites field reserved for future Pro user favorites.
-  scope :order_by_popularity, ->(unfiltered_period: nil, page: nil) {
+  scope :order_by_popularity, ->(unfiltered_period: nil, page: nil, hub_count: nil) {
+    reverse_ties = %w[Romantic Modern].include?(unfiltered_period)
+    if hub_count
+      # Period and ensemble predicates can be applied directly to ranked rows.
+      source = Score.dense_hub_page?(hub_count, page) ? by_views_index : all
+      return source.order(views: :desc, id: :desc) if reverse_ties
+      return source.order(views: :desc, period: :asc, id: :asc) if unfiltered_period
+
+      return source.order(views: :desc, id: :asc)
+    end
+
     ranked = order(views: :desc)
-    return ranked unless %w[Romantic Modern].include?(unfiltered_period)
+    return ranked unless reverse_ties
 
     # Only hint that matches are common when a views scan can stop after one
     # page. Use its reverse rowid tie order on later, period-indexed pages too.

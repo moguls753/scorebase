@@ -340,10 +340,31 @@ RSpec.describe Score do
       expect(plan).not_to include("scores_instruments_fts")
     end
 
+    it "only scans in views order for early pages of large instrument hubs" do
+      cards = ->(count, page) { Score.popular_instrument_hub("Piano", count:, page:).deduplicate_arrangements.page(page).without_count }
+      plan = query_plan { cards.call(20_000, 5).load }
+      expect(plan).to include("index_scores_on_views")
+      expect(plan).not_to include("scores_instruments_fts")
+      expect(query_plan { cards.call(20_000, 6).load }).to include("scores_instruments_fts")
+      expect(query_plan { cards.call(100, 1).load }).to include("scores_instruments_fts")
+    end
+
+    it "keeps equal views in the same order across instrument plans, excluding decoys" do
+      horns = create_list(:score, 3, instruments: "Baritone Horn", views: 10)
+      create(:score, instruments: "English Horn", views: 100)
+      create(:score, instruments: "Horn", deleted_at: 1.day.ago)
+      [1, 6].each do |page|
+        expect(Score.popular_instrument_hub("Horn", count: 20_000, page:).to_a).to eq(horns)
+      end
+    end
+
     [
-      ["Piano", "intermediate", 1, "views"],
-      ["Piano", "intermediate", 2, "views"],
-      ["Piano", "intermediate", 3, "pedagogical_grade"],
+      ["Piano", "intermediate", 5, "views"],
+      ["Piano", "intermediate", 6, "pedagogical_grade"],
+      ["Keyboard", "elementary", 1, "views"],
+      ["Keyboard", "intermediate", 1, "pedagogical_grade"],
+      ["Voice", "advanced", 2, "views"],
+      ["Voice", "advanced", 3, "pedagogical_grade"],
       ["Voice", "elementary", 1, "views"],
       ["Voice", "elementary", 2, "pedagogical_grade"]
     ].each do |instrument, difficulty, page, index|
@@ -357,6 +378,28 @@ RSpec.describe Score do
       %w[Romantic Modern].each do |period|
         cards = Score.active.by_period(period).order_by_popularity(unfiltered_period: period).deduplicate_arrangements
         expect(query_plan { cards.limit(30).load }).to include("index_scores_on_views")
+      end
+    end
+
+    it "retains the period and ensemble predicates on the ranked path" do
+      modern = Score.active.by_period("Modern").order_by_popularity(unfiltered_period: "Modern", hub_count: 30_000, page: 2)
+      choir = Score.active.where(smd_category: "SATB Choir").order_by_popularity(hub_count: 30_000, page: 2)
+      [modern, choir].each do |scope|
+        expect(query_plan { scope.deduplicate_arrangements.page(2).without_count.load }).to include("index_scores_on_views")
+      end
+      both = create(:score, period: "20th Century", smd_category: "SATB Choir")
+      create(:score, period: "Baroque", smd_category: "Orchestra")
+      expect(modern.to_a).to eq([both])
+      expect(choir.to_a).to eq([both])
+    end
+
+    it "keeps period variant order on both sides of the combination plan switch" do
+      later = create(:score, period: "Modern", instruments: "Piano", views: 10)
+      earlier = create(:score, period: "20th Century", instruments: "Piano", views: 10)
+      scope = Score.active.by_period("Modern").where(Score.hub_instrument_predicate("Piano"))
+      [2, 3].each do |page|
+        cards = scope.popular_period_instrument(count: 6_000, page:)
+        expect(cards.to_a).to eq([earlier, later])
       end
     end
 
@@ -380,7 +423,7 @@ RSpec.describe Score do
       expect(plan).not_to include("TEMP B-TREE")
     end
 
-    it "keeps the Christmas landing index out of the sitemap and instrument queries" do
+    it "keeps the Christmas landing index out of legacy sitemap scopes" do
       christmas = Score.active.christmas
       piano = christmas.by_instrument("piano").deduplicate_arrangements.order_by_popularity
 

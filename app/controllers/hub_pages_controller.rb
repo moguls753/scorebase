@@ -152,11 +152,13 @@ class HubPagesController < ApplicationController
     @filtered_count = unfiltered ? @total_count : filtered_scope.count
 
     # Paginate
-    @scores = paginate_filtered(filtered_scope)
+    @scores = paginate_filtered(filtered_scope, unfiltered:) do
+      Score.popular_instrument_hub(@instrument_name, count: @total_count, page: params[:page])
+    end
 
     # Dynamic filter options (faceted)
     @filter_options = cached_filter_options("instrument/#{params[:slug]}", unfiltered) do
-      build_instrument_filter_options(base_scope, params)
+      build_instrument_filter_options(base_scope)
     end
 
     @instrument_display_name = localized_hub_name(:instruments, params[:slug], @instrument_name)
@@ -184,11 +186,14 @@ class HubPagesController < ApplicationController
     @filtered_count = unfiltered ? @total_count : filtered_scope.count
 
     # Paginate
-    @scores = paginate_filtered(filtered_scope, unfiltered_period: unfiltered ? @period_name : nil)
+    @scores = paginate_filtered(filtered_scope, unfiltered:) do
+      base_scope.order_by_popularity(hub_count: @total_count, page: params[:page], unfiltered_period: @period_name)
+    end
 
     # Dynamic filter options (faceted)
     @filter_options = cached_filter_options("period/#{params[:slug]}", unfiltered) do
-      build_period_filter_options(base_scope, params)
+      HubDataBuilder.period_filters(base_scope.search_by_title(params[:q]),
+        composer_slug: params[:composer], genre: params[:genre], instrument: params[:instrument])
     end
 
     @period_display_name = localized_hub_name(:periods, params[:slug], @period_name)
@@ -224,7 +229,9 @@ class HubPagesController < ApplicationController
     @filtered_count = unfiltered ? @total_count : filtered_scope.count
 
     # Paginate
-    @scores = paginate_filtered(filtered_scope)
+    @scores = paginate_filtered(filtered_scope, unfiltered:) do
+      base_scope.order_by_popularity(hub_count: @total_count, page: params[:page])
+    end
 
     # Dynamic filter options (faceted)
     @filter_options = cached_filter_options("ensemble/#{params[:slug]}", unfiltered) do
@@ -266,8 +273,18 @@ class HubPagesController < ApplicationController
     @period_name = find_or_404(:periods, params[:period_slug])
     @instrument_name = find_or_404(:instruments, params[:instrument_slug])
 
-    @scores = paginate(Score.active.by_period(@period_name).where(Score.hub_instrument_predicate(@instrument_name)))
-    not_found if @total_count < HubDataBuilder::SERVE_THRESHOLD
+    scope = Score.active.by_period(@period_name).where(Score.hub_instrument_predicate(@instrument_name))
+    key = "period-instrument/#{params[:period_slug]}/#{params[:instrument_slug]}"
+    @total_count = HubDataBuilder.cached_count(key) do
+      count = scope.deduplicate_arrangements.count
+      not_found if count < HubDataBuilder::SERVE_THRESHOLD
+      count
+    end
+    @scores = paginate_filtered(scope, unfiltered: true) do
+      scope.popular_period_instrument(count: @total_count, page: params[:page])
+    end
+    # Cached totals must never turn a hub below the visible-card threshold into a 200.
+    not_found if @scores.offset_value + @scores.size < HubDataBuilder::SERVE_THRESHOLD
 
     @period_display_name = localized_hub_name(:periods, params[:period_slug], @period_name)
     @instrument_display_name = localized_hub_name(:instruments, params[:instrument_slug], @instrument_name)
@@ -296,8 +313,9 @@ class HubPagesController < ApplicationController
 
     unfiltered = filtered_scope.equal?(base_scope)
     key = "instrument-difficulty/#{params[:instrument_slug]}/#{@difficulty_slug}"
-    difficulty = [@instrument_name, @difficulty_slug] if unfiltered
-    @scores = paginate_filtered(filtered_scope, unfiltered_difficulty: difficulty)
+    @scores = paginate_filtered(filtered_scope, unfiltered:) do
+      Score.popular_difficulty_hub(@instrument_name, @difficulty_slug, page: params[:page])
+    end
 
     # A nonempty page also proves the skipped cards exist. Fewer cards may just mean duplicates.
     cacheable = unfiltered && @scores.offset_value + @scores.size >= HubDataBuilder::SERVE_THRESHOLD
@@ -309,7 +327,7 @@ class HubPagesController < ApplicationController
     @filtered_count = unfiltered ? @total_count : filtered_scope.count
 
     @filter_options = cached_filter_options(key, unfiltered) do
-      build_instrument_difficulty_filter_options(base_scope, params)
+      build_instrument_filter_options(base_scope)
     end
 
     set_instrument_difficulty_meta
@@ -342,7 +360,7 @@ class HubPagesController < ApplicationController
     @instrument_name = @instrument_slug.titleize
     @instrument_display_name = localized_hub_name(:instruments, @instrument_slug, @instrument_name)
 
-    base_scope = Score.active.christmas.by_instrument(@instrument_slug)
+    base_scope = Score.christmas_hub.where(Score.hub_instrument_predicate(@instrument_slug))
 
     @total_count = base_scope.count
     not_found if @total_count < HubDataBuilder::SERVE_THRESHOLD
@@ -350,8 +368,8 @@ class HubPagesController < ApplicationController
     filtered_scope = base_scope
     filtered_scope = filtered_scope.search_by_title(params[:q]) if params[:q].present?
 
-    @filtered_count = filtered_scope.count
-    @scores = paginate_filtered(filtered_scope)
+    @filtered_count = filtered_scope.equal?(base_scope) ? @total_count : filtered_scope.count
+    @scores = paginate_filtered(filtered_scope, tie_breaker: :id)
 
     @page_title = t("hub.christmas_instrument_title", instrument: @instrument_display_name)
     @page_description = t("hub.christmas_instrument_description", instrument: @instrument_display_name, count: @total_count)
@@ -368,17 +386,24 @@ class HubPagesController < ApplicationController
   end
 
   def paginate(scope, tie_breaker: nil)
-    sorted = apply_sorting(scope).deduplicate_arrangements
-    sorted = sorted.order(tie_breaker) if tie_breaker
-    result = finalize_pagination(sorted.with_attached_thumbnail_image.page(params[:page]).without_count)
-    @total_count = sorted.count
+    result = paginate_filtered(scope, tie_breaker:)
+    @total_count = scope.deduplicate_arrangements.count
     result
   end
 
   # Paginate without setting @total_count (used when counts are set separately)
-  def paginate_filtered(scope, **options)
-    sorted = apply_sorting(scope, **options).deduplicate_arrangements
-    finalize_pagination(sorted.with_attached_thumbnail_image.page(params[:page]).without_count)
+  def paginate_filtered(scope, unfiltered: false, tie_breaker: nil)
+    sorted = case @sort
+    when "newest"   then scope.order_by_newest
+    when "title"    then scope.order_by_title
+    when "composer" then scope.order_by_composer
+    else
+      # Only unfiltered popularity listings may substitute a ranked access path.
+      unfiltered && block_given? ? yield : scope.order_by_popularity
+    end
+    sorted = sorted.order(tie_breaker) if tie_breaker
+    cards = sorted.deduplicate_arrangements.with_attached_thumbnail_image
+    finalize_pagination(cards.page(params[:page]).without_count)
   end
 
   # Force-load the paginated relation and 404 when ?page=N>1 returns no rows.
@@ -480,98 +505,9 @@ class HubPagesController < ApplicationController
          .map { |name| { name: name, slug: name.parameterize } }
   end
 
-  # Build filter options for instrument page using efficient DISTINCT queries
-  def build_instrument_filter_options(base_scope, current_params)
-    # Apply search filter to base scope (affects all filter options)
-    scope = base_scope
-    scope = scope.search_by_title(current_params[:q]) if current_params[:q].present?
-
-    {
-      composers: available_composers_for_instrument(scope, current_params),
-      genres: available_genres_for_instrument(scope, current_params)
-    }
-  end
-
-  # Get available composers for instrument page (1 query)
-  # Returns top composers by score count within this instrument
-  def available_composers_for_instrument(base_scope, current_params)
-    scope = base_scope
-    scope = scope.by_genre(current_params[:genre]) if current_params[:genre].present?
-
-    # Get top composers with their counts, limited to reasonable dropdown size
-    scope.where.not(composer: [nil, ""])
-         .group(:composer)
-         .order(Arel.sql("COUNT(*) DESC"))
-         .limit(50)
-         .pluck(:composer)
-         .map { |name| { name: name, slug: name.parameterize } }
-  end
-
-  # Get available genres for instrument page (1 query)
-  def available_genres_for_instrument(base_scope, current_params)
-    scope = base_scope
-    scope = scope.where(composer: composer_name_from_slug(current_params[:composer])) if current_params[:composer].present?
-
-    distinct_values = scope.where.not(genre: [nil, ""]).distinct.pluck(:genre)
-
-    HubDataBuilder::VALID_GENRES.filter_map do |genre|
-      next unless distinct_values.any? { |str| str.downcase.include?(genre.downcase) }
-      { name: genre, slug: genre.parameterize }
-    end
-  end
-
-  # Build filter options for period page using efficient DISTINCT queries
-  def build_period_filter_options(base_scope, current_params)
-    scope = base_scope
-    scope = scope.search_by_title(current_params[:q]) if current_params[:q].present?
-
-    {
-      instruments: available_instruments_for_period(scope, current_params),
-      composers: available_composers_for_period(scope, current_params),
-      genres: available_genres_for_period(scope, current_params)
-    }
-  end
-
-  # Get available instruments for period page (1 query)
-  def available_instruments_for_period(base_scope, current_params)
-    scope = base_scope
-    scope = scope.where(composer: composer_name_from_slug(current_params[:composer])) if current_params[:composer].present?
-    scope = scope.by_genre(current_params[:genre]) if current_params[:genre].present?
-
-    distinct_values = scope.where.not(instruments: [nil, ""]).distinct.pluck(:instruments)
-
-    HubDataBuilder::VALID_INSTRUMENTS.filter_map do |instrument|
-      next unless distinct_values.any? { |str| str.downcase.include?(instrument.downcase) }
-      { name: instrument.titleize, slug: instrument.parameterize }
-    end
-  end
-
-  # Get available composers for period page (1 query)
-  def available_composers_for_period(base_scope, current_params)
-    scope = base_scope
-    scope = scope.by_instrument(current_params[:instrument]) if current_params[:instrument].present?
-    scope = scope.by_genre(current_params[:genre]) if current_params[:genre].present?
-
-    scope.where.not(composer: [nil, ""])
-         .group(:composer)
-         .order(Arel.sql("COUNT(*) DESC"))
-         .limit(50)
-         .pluck(:composer)
-         .map { |name| { name: name, slug: name.parameterize } }
-  end
-
-  # Get available genres for period page (1 query)
-  def available_genres_for_period(base_scope, current_params)
-    scope = base_scope
-    scope = scope.by_instrument(current_params[:instrument]) if current_params[:instrument].present?
-    scope = scope.where(composer: composer_name_from_slug(current_params[:composer])) if current_params[:composer].present?
-
-    distinct_values = scope.where.not(genre: [nil, ""]).distinct.pluck(:genre)
-
-    HubDataBuilder::VALID_GENRES.filter_map do |genre|
-      next unless distinct_values.any? { |str| str.downcase.include?(genre.downcase) }
-      { name: genre, slug: genre.parameterize }
-    end
+  def build_instrument_filter_options(scope)
+    HubDataBuilder.instrument_filters(scope.search_by_title(params[:q]),
+      composer_slug: params[:composer], genre: params[:genre])
   end
 
   # Convert composer slug back to canonical name
@@ -594,18 +530,6 @@ class HubPagesController < ApplicationController
     HubDataBuilder::PERIOD_ORDER.find { |p| p.parameterize == slug }
   end
 
-  def apply_sorting(scope, unfiltered_period: nil, unfiltered_difficulty: nil)
-    case @sort
-    when "newest"   then scope.order_by_newest
-    when "title"    then scope.order_by_title
-    when "composer" then scope.order_by_composer
-    else
-      return Score.popular_difficulty_hub(*unfiltered_difficulty, page: params[:page]) if unfiltered_difficulty
-
-      scope.order_by_popularity(unfiltered_period:, page: params[:page])
-    end
-  end
-
   def set_index_meta(type)
     data = instance_variable_get("@#{type}")
     @page_title = t("hub.#{type}_title")
@@ -623,61 +547,20 @@ class HubPagesController < ApplicationController
     @page_description = t("hub.#{type}_page_description", name: name, count: @total_count)
   end
 
-  FILTER_OPTIONS_TTL = 12.hours
-
-  # Facets scan the whole hub — 754ms on /instruments/piano — and the unfiltered
-  # variant is the one crawlers and first visits hit.
-  def cached_filter_options(key, unfiltered)
+  def cached_filter_options(key, unfiltered, &block)
     return yield unless unfiltered
 
-    Rails.cache.fetch("hub/filters/#{key}", expires_in: FILTER_OPTIONS_TTL) { yield }
+    HubDataBuilder.cached_filters(key, &block)
   end
 
-  # Same reasoning for the headline count: 584ms on Piano, identical for every visitor.
-  def cached_hub_count(key, unfiltered)
+  def cached_hub_count(key, unfiltered, &block)
     return yield unless unfiltered
 
-    Rails.cache.fetch("hub/count/#{key}", expires_in: FILTER_OPTIONS_TTL) { yield }
+    HubDataBuilder.cached_count(key, &block)
   end
 
   def not_found
     raise ActionController::RoutingError, "Not Found"
-  end
-
-  # Build filter options for instrument+difficulty page using efficient DISTINCT queries
-  # Uses same filters as instrument page (composer, genre) for consistency
-  def build_instrument_difficulty_filter_options(base_scope, current_params)
-    scope = base_scope
-    scope = scope.search_by_title(current_params[:q]) if current_params[:q].present?
-
-    {
-      composers: available_composers_for_instrument_difficulty(scope, current_params),
-      genres: available_genres_for_instrument_difficulty(scope, current_params)
-    }
-  end
-
-  def available_composers_for_instrument_difficulty(base_scope, current_params)
-    scope = base_scope
-    scope = scope.by_genre(current_params[:genre]) if current_params[:genre].present?
-
-    scope.where.not(composer: [nil, ""])
-         .group(:composer)
-         .order(Arel.sql("COUNT(*) DESC"))
-         .limit(50)
-         .pluck(:composer)
-         .map { |name| { name: name, slug: name.parameterize } }
-  end
-
-  def available_genres_for_instrument_difficulty(base_scope, current_params)
-    scope = base_scope
-    scope = scope.where(composer: composer_name_from_slug(current_params[:composer])) if current_params[:composer].present?
-
-    distinct_values = scope.where.not(genre: [nil, ""]).distinct.pluck(:genre)
-
-    HubDataBuilder::VALID_GENRES.filter_map do |genre|
-      next unless distinct_values.any? { |str| str.downcase.include?(genre.downcase) }
-      { name: genre, slug: genre.parameterize }
-    end
   end
 
   def set_instrument_difficulty_meta
