@@ -2,6 +2,7 @@ class SmartSearchController < ApplicationController
   # before_action :authenticate, if: -> { Rails.env.production? }
 
   def show
+    return head :ok if request.head?
     return head :no_content if prefetch?
 
     input = params.permit(:q, :draft)

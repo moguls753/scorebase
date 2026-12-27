@@ -8,4 +8,6 @@ Sentry.init do |config|
   config.traces_sample_rate = 0.1
 
   config.send_default_pii = false
+  # Same-origin navigation needs Referer, but its URL can include a search query.
+  config.data_collection.http_headers.request.terms += %w[referer ahoy-visit]
 end

@@ -39,7 +39,7 @@ class ScoresController < ApplicationController
 
     return head :gone if @score.deleted_at.present?
 
-    increment_views unless bot? || prefetch?
+    increment_views unless request.head? || prefetch? || bot?
     @choral_voicings = SmdChoralVoicings.for(@score) if @score.smd?
     @stretta_format = Stretta::FormatPartner.for(@score) if @score.stretta? && @score.recommendable_purchase_target?
   end
