@@ -9,8 +9,14 @@ module AvoToolsHelper
   end
 
   def percentage(count, total)
-    return 0 if total.zero?
-    ((count.to_f / total) * 100).round(1)
+    formatted_share(total.positive? ? count * 100.0 / total : nil)
+  end
+
+  def formatted_share(percent)
+    return "—" if percent.nil?
+    return "<0.1%" if percent.positive? && percent < 0.1
+
+    number_to_percentage(percent, precision: 1)
   end
 
   def extract_score_id(path)

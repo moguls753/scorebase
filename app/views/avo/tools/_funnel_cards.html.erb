@@ -1,30 +1,56 @@
 <div class="bg-green-50 rounded-lg p-4">
-  <div class="text-2xl font-bold text-green-600"><%= summary[:days].positive? ? number_with_delimiter(summary[:human_visits]) : "—" %></div>
-  <div class="text-sm text-gray-500">Human Visits<%= " · #{summary[:days]}d measured" if summary[:days].positive? %></div>
+  <div class="text-lg font-bold text-green-600">
+    <%= number_with_delimiter(summary[:human_visits]) || "—" %> qualified visits
+    · <%= summary[:days] %>/<%= @range_days %> days measured
+  </div>
+  <p class="text-sm text-gray-600">
+    <%= @dates.first %> – <%= @dates.last %> UTC · Today is partial.
+    Viewed <%= @as_of.strftime("%F %R UTC") %>.
+    <% if @last_change %>Latest row change: <%= @last_change.utc.strftime("%F %R UTC") %> (not a run log).<% end %>
+  </p>
+  <p class="mt-2 text-xs text-gray-500">
+    Qualified visits are recorded starts with a non-null, non-internal referrer and a page view on the same UTC day.
+    The filter applies from <%= DailyStat::REFERRER_CAPTURE_STARTED_ON %>. Visits are not unique people and may include bots.
+  </p>
 </div>
 
-<% Score::COMMERCIAL_PARTNERS.each_value do |partner| %>
-  <% funnel = summary[:partners][partner.source] %>
-  <h3 class="mt-6 mb-2 text-sm font-semibold text-gray-600"><%= partner.name %></h3>
-  <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
-    <div class="bg-indigo-50 rounded-lg p-4">
-      <div class="text-2xl font-bold text-indigo-600"><%= funnel[:days].positive? ? number_with_delimiter(funnel[:page_visits]) : "—" %></div>
-      <div class="text-sm text-gray-500">Reached a Paid Score<%= " · #{funnel[:reach]}% of them" if funnel[:reach] %></div>
-    </div>
-    <div class="bg-teal-50 rounded-lg p-4">
-      <div class="text-2xl font-bold text-teal-600"><%= funnel[:days].positive? ? number_with_delimiter(funnel[:clicks]) : "—" %></div>
-      <div class="text-sm text-gray-500">Buy Clicks<%= " · from #{number_with_delimiter(funnel[:converting])} visits" if funnel[:days].positive? %></div>
-    </div>
-    <div class="bg-violet-50 rounded-lg p-4">
-      <div class="text-2xl font-bold text-violet-600"><%= funnel[:conversion_rate] ? "#{funnel[:conversion_rate]}%" : "—" %></div>
-      <div class="text-sm text-gray-500">Buy Click Rate<%= " · #{number_with_delimiter(funnel[:converting])} of #{number_with_delimiter(funnel[:page_visits])}" if funnel[:conversion_rate] %></div>
-    </div>
-  </div>
-<% end %>
-
-<p class="mt-6 text-xs text-gray-500 leading-relaxed">
-  The funnel reads left to right, per partner: real people arrive, some reach a paid score page, some of those click through to buy.
-  <strong>Buy Click Rate</strong> divides converting visits by the ones that reached a paid page — not by all traffic — so it measures the step you can
-  actually influence. <strong>Human Visits</strong> uses the same definition and window as the Analytics dashboard, so the two pages are comparable.
-  Buy Clicks counts every click (two editions, or two clicks, each count); converting visits counts distinct people.
+<div class="mt-4 overflow-x-auto">
+  <table class="min-w-full text-sm text-right">
+    <thead>
+      <tr class="border-b border-gray-200 text-gray-600">
+        <th class="py-2 text-left">Partner</th>
+        <th>Measured days</th>
+        <th>Qualified visits</th>
+        <th>Partner page visits</th>
+        <th>Click visits</th>
+        <th>Click events</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% Score::COMMERCIAL_PARTNERS.each_value do |partner| %>
+        <% metrics = summary[:partners].fetch(partner.source) %>
+        <tr class="border-b border-gray-100">
+          <th class="py-2 text-left font-medium"><%= partner.name %></th>
+          <td><%= metrics[:days] %>/<%= @range_days %></td>
+          <td><%= number_with_delimiter(metrics[:qualified_visits]) || "—" %></td>
+          <td>
+            <%= number_with_delimiter(metrics[:page_visits]) || "—" %>
+            <% if metrics[:days].positive? %>(<%= formatted_share(metrics[:page_share]) %>)<% end %>
+          </td>
+          <td>
+            <%= number_with_delimiter(metrics[:click_visits]) || "—" %>
+            <% if metrics[:days].positive? %>(<%= formatted_share(metrics[:click_share]) %>)<% end %>
+          </td>
+          <td><%= number_with_delimiter(metrics[:clicks]) || "—" %></td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
+<p class="mt-2 text-xs text-gray-500 leading-relaxed">
+  Each share uses all qualified visits on days with all three metrics within that partner’s tracking period.
+  — means unavailable or no denominator. Page visits include any detail page assigned to that partner at aggregation, regardless of price.
+  Click visits include a click signal anywhere on the start day, even on a free page. Partners can overlap.
+  Events count every signal. Current signals are button events before navigation; older Sheet Music Direct data may include redirect requests.
+  Neither confirms a completed redirect or order.
 </p>
