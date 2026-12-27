@@ -22,7 +22,7 @@ class ApplicationController < ActionController::Base
   def bot?
     ua = request.user_agent
     return true if ua.blank? || ua.length < 20
-    DeviceDetector.new(ua).bot?
+    RequestTraffic.explicit_automation?(ua) || DeviceDetector.new(ua).bot?
   end
 
   def prefetch?

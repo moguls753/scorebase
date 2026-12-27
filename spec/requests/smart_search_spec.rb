@@ -65,6 +65,13 @@ RSpec.describe "SmartSearch", type: :request do
         expect(html.at_css("header .language-selector a")["href"]).to eq("/de/smart-search")
       end
 
+      it "does not spend quota or run a search on HEAD" do
+        expect(SmartSearchQuota).not_to receive(:try_consume!)
+        expect(RagSearch).not_to receive(:smart_search)
+        head smart_search_path(q: query, locale: :de)
+        expect(response).to have_http_status(:ok)
+      end
+
       it "does not spend quota or start a search on speculative GETs, even with no cache entry" do
         expect(SmartSearchQuota).not_to receive(:try_consume!)
         expect(RagSearch).not_to receive(:smart_search)

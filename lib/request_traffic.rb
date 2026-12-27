@@ -9,6 +9,14 @@ module RequestTraffic
       env["HTTP_PURPOSE"] == "prefetch"
   end
 
+  # Explicit client product/version tokens, not device names or headless rendering.
+  def self.explicit_automation?(agent)
+    agent.to_s.b.match?(%r{
+      (?:\A|[\s;(])
+      (?:playwright|puppeteer|selenium|curl|wget|python-requests|go-http-client|claude-user|perplexity-user|meta-externalagent)/\d
+    }ix)
+  end
+
   # A bounded hint for metrics, not a substitute for DeviceDetector in view counting.
   def self.metric_label(env)
     return "prefetch" if prefetch?(env)

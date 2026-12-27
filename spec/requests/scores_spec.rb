@@ -231,6 +231,32 @@ RSpec.describe 'Scores' do
         .not_to change { score.reload.views }
     end
 
+    it 'serves HEAD and explicit prefetches without counting them, even for a normal browser' do
+      score = create(:score)
+      expect {
+        head score_path(id: score.id), headers: browser_headers
+        expect(response).to have_http_status(:ok)
+        %w[Sec-Purpose Purpose X-Moz X-Sec-Purpose].each do |key|
+          get score_path(id: score.id), headers: browser_headers.merge(key => 'prefetch')
+          expect(response).to have_http_status(:ok)
+        end
+        get score_path(id: score.id), headers: browser_headers.merge('Sec-Purpose' => 'prefetch;prerender')
+      }.not_to change { score.reload.views }
+    end
+
+    it 'excludes declared automation without blocking Linux, HeadlessChrome or a CUBOT phone' do
+      score = create(:score)
+      browser = browser_headers['HTTP_USER_AGENT']
+      products = %w[Playwright/1.53 Claude-User/1.0 Perplexity-User/1.0 meta-externalagent/1.1]
+      agents = ['python-requests/2.31.0', 'Mozilla/5.0 (compatible; Perplexity-User/1.0)']
+      agents.concat(products.map { |product| "#{browser} #{product}" }).each do |agent|
+        expect { get score_path(id: score.id), headers: { 'HTTP_USER_AGENT' => agent } }.not_to change { score.reload.views }
+      end
+      [browser.sub('Chrome', 'HeadlessChrome'), browser.sub('X11; Linux x86_64', 'Linux; Android 13; CUBOT X30')].each do |agent|
+        expect { get score_path(id: score.id), headers: { 'HTTP_USER_AGENT' => agent, 'X-Moz' => 'other' } }.to change { score.reload.views }.by(1)
+      end
+    end
+
     it 'renders the persisted view count if SQLite is busy writing the increment' do
       score = create(:score, views: 7)
       expect(Score).to receive(:update_counters) { raise ActiveRecord::StatementTimeout, cause: SQLite3::BusyException.new }

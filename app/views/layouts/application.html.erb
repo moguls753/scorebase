@@ -66,9 +66,11 @@
 
     <%= stylesheet_link_tag "tailwind", "data-turbo-track": "reload" %>
     <%= javascript_importmap_tags %>
+    <%= javascript_import_module_tag "analytics" %>
   </head>
 
   <body class="min-h-screen flex flex-col" data-controller="mobile-menu"
+        <%= "data-public-page" if response.successful? && Ahoy::EventProperties.public_page?(request.path) %>
         data-action="turbo:before-cache@document->mobile-menu#close pagehide@window->mobile-menu#close resize@window->mobile-menu#closeIfDesktop">
     <!-- Header -->
     <header class="sticky top-0 z-30 bg-[var(--color-bg-elevated)] border-b border-[var(--color-border)]">

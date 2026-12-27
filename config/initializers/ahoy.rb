@@ -20,26 +20,41 @@ class Ahoy::Store < Ahoy::DatabaseStore
     "tablet"         => "tablet"
   ).freeze
 
-  HOSTNAME = /\A[a-z0-9]([a-z0-9\-.]{0,251}[a-z0-9])?\z/i
+  HOSTNAME = /\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{0,58}[a-z0-9])\z/
 
-  # ahoy.js runs with cookies:false, which short-circuits its createVisit() — the
-  # visits endpoint is never hit, and in api mode Ahoy::VisitProperties reads
-  # params["referrer"] instead of request.referer. So the browser sends the
-  # referrer's hostname (never the URL) as an event property and we lift it onto
-  # the visit here, then drop it so traffic source lives in exactly one column.
   def track_event(data)
-    props = data[:properties]
-    if props.is_a?(Hash)
-      @js_referring_domain = props.delete("referring_domain") || props.delete(:referring_domain)
-    end
+    # DatabaseStore creates a visit on demand, so validate before calling super.
+    properties = Ahoy::EventProperties.for(data[:name], data[:properties])
+    return unless properties
 
-    super
+    @view_domain = normalize_domain(properties.delete(:referring_domain))
+    event = { name: data[:name], time: data[:time], properties: properties }
+
+    # DatabaseStore clamps events to the visit start. The landing view may
+    # still be in flight, so keep the click time already checked by Tracker.
+    earlier = visit && data[:time] < visit.started_at
+    return visit.events.create!(event) if earlier && Ahoy::Event::CLICK_EVENTS.value?(data[:name])
+
+    # Only a click or format switch can leave a visit awaiting its first view.
+    # A direct first view also has a nil domain and must never be relabelled.
+    add_source = @view_domain && visit && visit.referring_domain.nil? &&
+      !visit.events.exists?(name: "$view") && visit.events.exists?
+
+    # For a delayed view, move the cached start before DatabaseStore clamps it.
+    earlier_view = earlier && data[:name] == "$view"
+    visit.started_at = data[:time] if earlier_view
+
+    super(event)
+    visit.referring_domain = @view_domain if add_source
+    visit.save! if earlier_view || add_source
   end
 
   def track_visit(data)
+    # API params can supply landing URLs, UTM values, referrers and app metadata.
+    data = data.slice(:visit_token, :visitor_token, :started_at, :user_agent, :browser, :os, :device_type)
     if (req = request)
       cf_country = req.headers["CF-IPCountry"]
-      data[:country] = cf_country.upcase if cf_country.present?
+      data[:country] = cf_country.upcase if cf_country&.match?(/\A(?:[a-zA-Z]{2}|T1)\z/)
 
       cf_device = req.headers["CF-Device-Type"]
       data[:device_type] = cf_device if cf_device.present?
@@ -51,18 +66,9 @@ class Ahoy::Store < Ahoy::DatabaseStore
       data[:visitor_hash_next] = VisitorHash.from_next(ip: ip, user_agent: ua, date: today)
     end
 
-    # Privacy: don't store IPs at rest. mask_ips below is the belt; this is the braces.
-    data[:ip] = nil
-
     data[:device_type] = bucket_device(data[:device_type])
-
-    data[:referring_domain] = normalize_domain(@js_referring_domain || data[:referring_domain])
-
-    # Privacy: a full Referer can carry search queries, private URLs and tokens.
-    # The hostname above is the only traffic-source data we keep.
-    data[:referrer] = nil
-
-    super
+    data[:referring_domain] = @view_domain
+    super(data)
   end
 
   private
@@ -75,28 +81,23 @@ class Ahoy::Store < Ahoy::DatabaseStore
   # Also normalises www-prefixed domains so the dashboard doesn't split
   # `www.google.com` and `google.com` into separate rows.
   def normalize_domain(value)
-    return nil unless value.is_a?(String)
+    return nil unless value.is_a?(String) && value.ascii_only? && value.bytesize <= 253
 
-    host = value.strip.downcase
-    return nil unless host.match?(HOSTNAME)
-
-    host.delete_prefix("www.").presence
+    host = value.strip.downcase.delete_prefix("www.")
+    host if host.match?(HOSTNAME)
   end
 end
 
-# ahoy.js runs cookies:false and never calls /_internal/visits — `false` here would create no visits at all.
-Ahoy.api = true
+# Route only event POSTs; do not auto-mount the visits API.
+Ahoy.api = false
 Ahoy.server_side_visits = :when_needed
 
 # No IP-based geocoding; we set country from Cloudflare's CF-IPCountry header in the Store.
 Ahoy.geocode = false
 
-# No cookies, no device storage — this is what lets us run without a consent
-# banner. ahoy.js is also configured with cookies: false (see app/javascript).
 Ahoy.cookies = :none
 
-# Anonymise IPs at the framework level. The Store override also sets ip=nil,
-# so this is defense in depth in case a future code path bypasses the Store.
+# The store also excludes the IP from the persisted visit.
 Ahoy.mask_ips = true
 
 # Skip tracking for admin pages, the Solid Queue dashboard, prefetch hits, and
@@ -106,6 +107,5 @@ Ahoy.mask_ips = true
 Ahoy.exclude_method = lambda do |_controller, request|
   request.path.start_with?("/admin", "/jobs") ||
     request.path.match?(%r{\A/(?:de/)?scores/\d+/file(?:/|\z)}) ||
-    request.headers["Sec-Purpose"] == "prefetch" ||
-    request.headers["Purpose"] == "prefetch"
+    RequestTraffic.prefetch?(request.env) || RequestTraffic.explicit_automation?(request.user_agent)
 end
