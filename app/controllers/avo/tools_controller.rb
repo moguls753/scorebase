@@ -19,17 +19,17 @@ class Avo::ToolsController < Avo::ApplicationController
     @page_title = "Analytics Dashboard"
     add_breadcrumb "Analytics"
 
-    @range_days = (params[:days] || DEFAULT_WINDOW_DAYS).to_i.clamp(1, MAX_WINDOW_DAYS)
-    @stats      = DailyStat.in_window(@range_days).order(date: :asc)
-    @summary    = @stats.summary
-    @today      = DailyStat.find_by(date: Date.current)
+    days = params[:days]
+    days = days.is_a?(String) && days.match?(/\A\d+\z/) ? days.to_i.clamp(1, MAX_WINDOW_DAYS) : DEFAULT_WINDOW_DAYS
+    load_daily_stats(days)
+    @today = @stats[@dates.last]
 
     @countries = aggregate_json_field(:countries)
     @referrers = aggregate_json_field(:referrers)
     @paths     = aggregate_json_field(:paths)
     @devices   = aggregate_json_field(:devices)
 
-    score_ids = @paths.keys.filter_map { |p| p[%r{/scores/(\d+)}, 1]&.to_i }.uniq.first(50)
+    score_ids = @paths.first(20).filter_map { |path, _| helpers.extract_score_id(path) }
     @score_titles = Score.where(id: score_ids).pluck(:id, :title).to_h
   end
 
@@ -37,20 +37,9 @@ class Avo::ToolsController < Avo::ApplicationController
     @page_title = "Affiliate Stats"
     add_breadcrumb "Affiliate Stats"
 
-    @range_days = DEFAULT_WINDOW_DAYS
-    @stats      = DailyStat.in_window(@range_days).order(date: :desc)
-    @breakdown  = AffiliateBreakdown.new
-    @summary    = @stats.summary
-
-    clicks_by_score = @stats.measured.each_with_object(Hash.new(0)) do |stat, totals|
-      Score::COMMERCIAL_SOURCES.each do |source|
-        stat.clicks_by_score(source).each { |score_id, count| totals[score_id.to_i] += count }
-      end
-    end
-
-    top_score_ids = clicks_by_score.sort_by { |_, count| -count }.first(20).to_h
-    scores = Score.where(id: top_score_ids.keys).index_by(&:id)
-    @top_clicked_scores = top_score_ids.filter_map { |id, clicks| [scores[id], clicks] if scores[id] }
+    load_daily_stats(DEFAULT_WINDOW_DAYS)
+    @breakdown = AffiliateBreakdown.new(today: @dates.last)
+    @top_clicked_scores = top_clicked_scores
   end
 
   def rag_pipeline
@@ -63,9 +52,45 @@ class Avo::ToolsController < Avo::ApplicationController
 
   private
 
+  def load_daily_stats(days)
+    @range_days = days
+    @as_of = Time.current.utc
+    @dates = DailyStat.window_dates(days, today: @as_of.to_date)
+    @stats = DailyStat.where(date: @dates).index_by(&:date)
+    @summary = DailyStat.summary(@stats.values)
+    @last_change = @stats.values.map(&:updated_at).max
+  end
+
   def aggregate_json_field(field)
-    @stats.measured.pluck(field).compact.each_with_object(Hash.new(0)) do |day_data, totals|
-      day_data.each { |key, count| totals[key] += count }
+    @stats.each_value.with_object(Hash.new(0)) do |stat, totals|
+      next if stat.human_visits.nil?
+
+      stat[field]&.each { |key, count| totals[key] += count }
     end.sort_by { |_, v| -v }.to_h
+  end
+
+  def top_clicked_scores
+    counts = Hash.new(0)
+    @stats.each_value do |stat|
+      Score::COMMERCIAL_SOURCES.each do |source|
+        day = stat.partner_day(source)
+        next unless day
+
+        day.clicks_by_score.each do |id, clicks|
+          next if id == DailyStat::UNKNOWN_TARGET || clicks.zero?
+
+          counts[[source, id]] += clicks
+        end
+      end
+    end
+
+    # Match the event partner before ranking; a changed or deleted target
+    # still counts toward events but must not take a place or link elsewhere.
+    scores = Score.active.where(id: counts.keys.map(&:last)).select(:id, :source, :title, :composer)
+      .index_by { |score| score.id.to_s }
+    counts.filter_map do |(source, id), clicks|
+      score = scores[id]
+      [score, Score::COMMERCIAL_PARTNERS.fetch(source), clicks] if score&.source == source
+    end.sort_by { |score, _, clicks| [-clicks, score.id] }.first(20)
   end
 end

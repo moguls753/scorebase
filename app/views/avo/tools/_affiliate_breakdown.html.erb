@@ -1,9 +1,10 @@
-<%= render Avo::PanelComponent.new(name: "Affiliate attribution · last 28 complete days") do |c| %>
+<%= render Avo::PanelComponent.new(name: "Affiliate attribution · last 28 completed UTC days") do |c| %>
   <% c.with_body do %>
     <div class="px-6 py-4 overflow-x-auto">
       <p class="text-sm text-gray-500">
-        <%= breakdown.dates.begin %> – <%= breakdown.dates.last %> · First page viewed by referred visitors.
-        A visit counts once per partner and once overall, even after multiple clicks. Clicks are not orders.
+        <%= breakdown.dates.begin %> – <%= breakdown.dates.last %> UTC · Separate event history; coverage may be incomplete.
+        The entry is the first recorded view, classified using the current catalogue. It need not be the click page or precede the click.
+        A qualified visit with clicks counts once per clicked partner and once under “Any partner”. Clicks are not orders.
       </p>
       <% if breakdown.entries.any? %>
         <table class="min-w-full text-sm mt-4">

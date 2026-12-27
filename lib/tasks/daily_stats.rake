@@ -1,14 +1,17 @@
 namespace :daily_stats do
-  desc "Re-aggregate DailyStat rows from retained Ahoy data (backfills columns added after a row was written)"
+  desc "Re-aggregate completed UTC days inside the Ahoy retention window"
   task backfill: :environment do
-    days = (ENV["DAYS"] || AggregateDailyStatsJob::RETENTION_DAYS).to_i
-    dates = (days.days.ago.to_date..Date.current)
+    # Pruning uses a timestamp, so only part of the oldest date may remain.
+    maximum = AggregateDailyStatsJob::RETENTION_DAYS - 1
+    input = ENV["DAYS"] || maximum.to_s
+    unless input.match?(/\A[1-9]\d*\z/) && input.to_i <= maximum
+      raise ArgumentError, "DAYS must be an integer from 1 to #{maximum}"
+    end
 
-    dates.each { |date| DailyStat.aggregate_for!(date) }
-
-    scoped = DailyStat.where(date: dates)
-    puts "Backfill done: #{dates.count} dates re-aggregated, " \
-         "#{scoped.measured.count} carry human metrics " \
-         "(#{DailyStat::REFERRER_CAPTURE_STARTED_ON} onward)."
+    today = Date.current
+    days = input.to_i
+    dates = (today - days)..today.yesterday
+    aggregated = dates.count { |date| DailyStat.aggregate_for!(date) }
+    puts "Backfill #{dates.begin} to #{dates.end} UTC: #{aggregated} re-aggregated, #{days - aggregated} skipped (no data)."
   end
 end

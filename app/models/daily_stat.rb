@@ -30,81 +30,110 @@ class DailyStat < ApplicationRecord
 
   REFERRER_CAPTURE_STARTED_ON = Date.new(2026, 7, 16)
 
-  scope :in_window, ->(days) { where(date: (days - 1).days.ago.to_date..Date.current) }
+  # Earliest eligible UTC day per funnel. A new click event alone does not establish coverage.
+  PARTNER_MEASURED_FROM = {
+    "smd" => REFERRER_CAPTURE_STARTED_ON,
+    "stretta" => Date.new(2026, 8, 17)
+  }.freeze
+
+  # SQLite also extracts JSON booleans as 0/1. Keep them out of the ID groups.
+  CLICK_TARGET = <<~SQL.squish.freeze
+    CASE WHEN json_type(properties, '$.score_id') IN ('integer', 'text')
+         THEN CAST(json_extract(properties, '$.score_id') AS TEXT) END
+  SQL
+  UNKNOWN_TARGET = "unknown".freeze
+
+  PartnerDay = Data.define(:qualified_visits, :page_visits, :click_visits, :clicks_by_score) do
+    def clicks = clicks_by_score.values.sum
+  end
+
+  def self.window_dates(days, today: Date.current)
+    (today - (days - 1))..today
+  end
+
+  scope :in_window, ->(days) { where(date: window_dates(days)) }
   scope :measured,  -> { where.not(human_visits: nil) }
 
-  # Legacy rows carry the SMD-only columns; rows written after the partner split
-  # carry the JSON. Reading through these two keeps the historical series intact.
-  def page_visits(source)
-    partner_page_visits&.dig(source) || (source == "smd" ? smd_page_visits : nil)
+  def self.partner_day_eligible?(source, date)
+    start = PARTNER_MEASURED_FROM[source]
+    start && date && date >= start
   end
 
-  def clicks_by_score(source)
-    partner_clicks_by_score&.dig(source) || (source == "smd" ? smd_clicks_by_score : nil) || {}
-  end
+  # Only pre-split rows use the SMD columns. A missing JSON key on a split
+  # row is not evidence of zero clicks, even though the old map defaults to {}.
+  def partner_day(source)
+    return if human_visits.nil? || !DailyStat.partner_day_eligible?(source, date)
 
-  def converting_visits(source)
-    partner_converting_visits&.dig(source) || (source == "smd" ? human_converting_visits : nil)
+    if source == "smd" && partner_page_visits.nil? && partner_converting_visits.nil? && partner_clicks_by_score.nil?
+      pages = smd_page_visits
+      clicked = human_converting_visits
+      targets = smd_clicks_by_score
+    else
+      pages = partner_page_visits[source] if partner_page_visits.is_a?(Hash)
+      clicked = partner_converting_visits[source] if partner_converting_visits.is_a?(Hash)
+      targets = partner_clicks_by_score[source] if partner_clicks_by_score.is_a?(Hash)
+    end
+    return unless targets.is_a?(Hash)
+    return unless [pages, clicked, *targets.values].all? { |count| count.is_a?(Integer) && count >= 0 }
+
+    PartnerDay.new(human_visits, pages, clicked, DailyStat.normalize_clicks(targets))
   end
 
   def total_clicks(source)
-    clicks_by_score(source).values.sum
+    partner_day(source)&.clicks
   end
 
-  def measured_partners
-    partner_page_visits&.keys.presence || (smd_page_visits ? %w[smd] : [])
+  # Apply the same SQLite rowid bounds before writing JSON and when reading old maps.
+  def self.normalize_clicks(counts)
+    counts.each_with_object(Hash.new(0)) do |(key, count), totals|
+      id = key.to_s
+      id = UNKNOWN_TARGET unless /\A[1-9]\d{0,18}\z/.match?(id) && Integer(id, 10) < 2**63
+      totals[id] += count
+    end
   end
 
   # "google." prefix keeps the search TLDs (google.com, google.de, google.co.uk)
   # and drops mail.google.com and the Android app's com.google.* referrers.
   def google_visits
-    return nil if human_visits.nil?
-    (referrers || {}).sum { |host, count| host.start_with?("google.") ? count : 0 }
+    return if human_visits.nil? || referrers.nil?
+
+    referrers.sum { |host, count| host.start_with?("google.") ? count : 0 }
   end
 
-  def self.summary
-    # Unmeasured rows carry visits but no human_visits — including them divides a short numerator by a full denominator.
-    rows   = measured.to_a
-    raw    = rows.sum { |r| r.visits.to_i }
-    humans = rows.sum { |r| r.human_visits.to_i }
-
-    partners = Score::COMMERCIAL_SOURCES.index_with { |source| partner_funnel(rows, source) }
-    combined = partners.values.select { |f| f[:days].positive? }
+  def self.summary(rows = measured)
+    rows = rows.select(&:human_visits)
+    raw = rows.sum(&:visits) if rows.any? && rows.all?(&:visits)
+    qualified = rows.sum(&:human_visits) if rows.any?
+    google = rows.filter_map(&:google_visits)
 
     {
       days:          rows.size,
       visits:        raw,
-      human_visits:  humans,
-      google_visits: rows.sum { |r| r.google_visits.to_i },
-      avg_human:     rows.empty? ? 0 : (humans.to_f / rows.size).round,
-      human_share:   raw.zero? ? nil : (humans * 100.0 / raw).round(1),
-      partners:      partners,
-      # Kept flat for the dashboard headline; SMD alone until Stretta has history.
-      funnel_days:     combined.map { |f| f[:days] }.max.to_i,
-      smd_page_visits: combined.sum { |f| f[:page_visits] },
-      smd_reach:       partners["smd"][:reach],
-      smd_clicks:      combined.sum { |f| f[:clicks] },
-      converting:      combined.sum { |f| f[:converting] },
-      conversion_rate: partners["smd"][:conversion_rate]
+      human_visits:  qualified,
+      google_visits: google.empty? ? nil : google.sum,
+      referrer_days: google.size,
+      avg_human:     qualified&.fdiv(rows.size),
+      human_share:   raw&.positive? ? qualified * 100.0 / raw : nil,
+      partners:      Score::COMMERCIAL_SOURCES.index_with { |source| partner_summary(rows, source) }
     }
   end
 
-  # The funnel columns arrived in a later migration, so a measured row can still
-  # lack them. Every figure sums that narrower set, or a rate divides a full
-  # numerator by a partial denominator.
-  def self.partner_funnel(rows, source)
-    funnel = rows.select { |r| r.page_visits(source) }
-    seen   = funnel.sum { |r| r.page_visits(source).to_i }
-    conv   = funnel.sum { |r| r.converting_visits(source).to_i }
-    base   = funnel.sum { |r| r.human_visits.to_i }
+  # Clicks can originate on free pages. Neither set of visits is a subset of
+  # the other; both shares use all qualified starts on the same partner days.
+  def self.partner_summary(rows, source)
+    days = rows.filter_map { |row| row.partner_day(source) }
+    base = days.sum(&:qualified_visits)
+    pages = days.sum(&:page_visits)
+    clicked = days.sum(&:click_visits)
 
     {
-      days:            funnel.size,
-      page_visits:     seen,
-      clicks:          funnel.sum { |r| r.total_clicks(source) },
-      converting:      conv,
-      reach:           base.zero? ? nil : (seen * 100.0 / base).round(1),
-      conversion_rate: seen.zero? ? nil : (conv * 100.0 / seen).round(1)
+      days:             days.size,
+      qualified_visits: days.empty? ? nil : base,
+      page_visits:      days.empty? ? nil : pages,
+      click_visits:     days.empty? ? nil : clicked,
+      clicks:           days.empty? ? nil : days.sum(&:clicks),
+      page_share:       base.zero? ? nil : pages * 100.0 / base,
+      click_share:      base.zero? ? nil : clicked * 100.0 / base
     }
   end
 
@@ -116,27 +145,50 @@ class DailyStat < ApplicationRecord
 
   # Idempotent; skipped on days with no Ahoy data so pre-cutover rows aren't clobbered with zeros.
   def self.aggregate_for!(date)
+    uncached do
+      # Rails 8.1 starts top-level non-joinable SQLite transactions as DEFERRED.
+      # Finish the snapshot before reserving the writer for the one row.
+      attrs = transaction(joinable: false) { aggregate_attributes(date) }
+      next unless attrs
+
+      transaction do
+        row = find_or_initialize_by(date: date)
+        # Only replace measured partners. Keep any earlier partial signals intact.
+        %i[partner_page_visits partner_converting_visits partner_clicks_by_score].each do |field|
+          attrs[field] = row[field].merge(attrs[field]) if attrs.key?(field) && row[field].is_a?(Hash)
+        end
+        row.update!(attrs)
+      end
+    end
+  end
+
+  def self.aggregate_attributes(date)
     range           = date.beginning_of_day..date.end_of_day
     all_visits      = Ahoy::Visit.where(started_at: range)
     external_visits = excluding_internal(all_visits)
     pageviews = Ahoy::Event.where(time: range, name: "$view")
 
-    return if pageviews.count.zero? && all_visits.count.zero?
+    now = Time.current.utc
+    unless pageviews.exists?
+      # A delayed view within Ahoy's one-minute API window can move a start back to yesterday.
+      return if date == now.to_date && now.seconds_since_midnight < 1.minute
+      return unless all_visits.exists?
+    end
 
     attrs = { visits: external_visits.count }
 
     if date >= REFERRER_CAPTURE_STARTED_ON
-      # Referrer, not pageview count: crawlers walking the catalogue also rack up pageviews, and the
-      # multi-view-no-referrer cohort measured 7.6% mobile against 27% for referred traffic.
+      # Multiple page views are not a substitute for a referrer: crawlers can also browse the catalogue.
       humans      = external_visits.where(id: pageviews.select(:visit_id)).where.not(referring_domain: nil)
       human_views = pageviews.where(visit_id: humans.select(:id))
 
-      funnel = Ahoy::Event::CLICK_EVENTS.to_h do |source, event_name|
+      events = Ahoy::Event::CLICK_EVENTS.select { |source, _| partner_day_eligible?(source, date) }
+      funnel = events.to_h do |source, event_name|
         partner_clicks = Ahoy::Event.where(time: range, name: event_name, visit_id: humans.select(:id))
         [ source, {
           page_visits: human_views.on_partner_score_page(source).distinct.count(:visit_id),
           converting:  partner_clicks.distinct.count(:visit_id),
-          by_score:    partner_clicks.group("json_extract(properties, '$.score_id')").count
+          by_score:    normalize_clicks(partner_clicks.group(CLICK_TARGET).count)
         } ]
       end
 
@@ -156,6 +208,7 @@ class DailyStat < ApplicationRecord
       )
     end
 
-    find_or_create_by(date: date).update!(attrs)
+    attrs
   end
+  private_class_method :aggregate_attributes
 end

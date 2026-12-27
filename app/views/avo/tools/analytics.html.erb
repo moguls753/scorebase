@@ -29,19 +29,6 @@
     .data-table td.right { text-align: right; font-variant-numeric: tabular-nums; }
     .data-table tr:hover td { background: #fafafa; }
 
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.375rem;
-      padding: 0.25rem 0.625rem;
-      border-radius: 9999px;
-      font-size: 0.75rem;
-      font-weight: 500;
-    }
-    .pill-blue { background: #eff6ff; color: #1d4ed8; }
-    .pill-green { background: #f0fdf4; color: #15803d; }
-    .pill-purple { background: #faf5ff; color: #7e22ce; }
-
     .range-selector {
       display: flex;
       gap: 0.5rem;
@@ -84,8 +71,8 @@
       <p class="text-sm text-gray-500">
         <% if @today %>
           Today so far:
-          <span class="font-semibold text-green-600"><%= @today.human_visits ? number_with_delimiter(@today.human_visits) : "—" %></span> human
-          · <%= number_with_delimiter(@today.visits) %> raw <span class="text-gray-400">(day still running)</span>
+          <span class="font-semibold text-green-600"><%= @today.human_visits ? number_with_delimiter(@today.human_visits) : "—" %></span> qualified visits
+          · <%= number_with_delimiter(@today.visits) || "—" %> non-internal starts <span class="text-gray-400">(day still running)</span>
         <% else %>
           Today so far: <span class="text-gray-400">nothing aggregated yet</span>
         <% end %>
@@ -100,27 +87,31 @@
     </div>
   </div>
 
+  <%= render "funnel_cards", summary: @summary %>
   <%= render "traffic_cards", summary: @summary %>
 
-  <%# Visits Chart %>
-  <%= render Avo::PanelComponent.new(name: "Visits Over Time (human vs raw)") do |c| %>
+  <%= render Avo::PanelComponent.new(name: "Recorded starts and qualified visits · UTC") do |c| %>
     <% c.with_body do %>
       <div class="px-6 py-4">
         <% if @stats.any? %>
           <%= line_chart [
-            { name: "Visits (raw)", data: @stats.map { |s| [s.date.strftime("%b %d"), s.visits] } },
-            { name: "Human Visits", data: @stats.map { |s| [s.date.strftime("%b %d"), s.human_visits] } }
+            { name: "Non-internal starts", data: @dates.map { |date| [date.iso8601, @stats[date]&.visits] } },
+            { name: "Qualified visits", data: @dates.map { |date| [date.iso8601, @stats[date]&.human_visits] } }
           ],
+            discrete: true, curve: false,
+            dataset: { spanGaps: false, pointRadius: @dates.map { |date| date == @dates.last ? 4 : 2 } },
             colors: ["#9ca3af", "#16a34a"],
             library: {
               scales: {
                 y: { beginAtZero: true, grid: { color: "#f5f5f5" } },
                 x: { grid: { display: false } }
               },
-              plugins: { legend: { display: true, position: "bottom" } },
-              elements: { line: { tension: 0.4, borderWidth: 2 }, point: { radius: 0, hoverRadius: 4 } }
+              plugins: { legend: { display: true, position: "bottom" } }
             },
             height: "280px" %>
+          <p class="mt-2 text-xs text-gray-500">
+            Gaps mean no measurement. Larger points mark <%= @dates.last %> (partial). Starts can predate qualification data.
+          </p>
         <% else %>
           <p class="text-gray-400 text-center py-8">No data for this period</p>
         <% end %>
@@ -135,6 +126,10 @@
       <% c.with_body do %>
         <div class="px-2 py-2 max-h-80 overflow-y-auto">
           <% if @countries.any? %>
+            <% total = @countries.values.sum %>
+            <p class="px-4 py-2 text-xs text-gray-500">
+              Shares among <%= number_with_delimiter(total) %> of <%= number_with_delimiter(@summary[:human_visits]) %> qualified visits with country data.
+            </p>
             <table class="data-table">
               <thead>
                 <tr>
@@ -144,7 +139,6 @@
                 </tr>
               </thead>
               <tbody>
-                <% total = @countries.values.sum %>
                 <% @countries.first(15).each do |code, count| %>
                   <tr>
                     <td>
@@ -154,7 +148,7 @@
                       </span>
                     </td>
                     <td class="right font-medium"><%= number_with_delimiter(count) %></td>
-                    <td class="right text-gray-500"><%= percentage(count, total) %>%</td>
+                    <td class="right text-gray-500"><%= percentage(count, total) %></td>
                   </tr>
                 <% end %>
               </tbody>
@@ -167,37 +161,28 @@
     <% end %>
 
     <%# Referrers %>
-    <%= render Avo::PanelComponent.new(name: "Traffic Sources") do |c| %>
+    <%= render Avo::PanelComponent.new(name: "Recorded referrer hosts") do |c| %>
       <% c.with_body do %>
         <div class="px-2 py-2 max-h-80 overflow-y-auto">
           <% if @referrers.any? %>
+            <% total = @referrers.values.sum %>
+            <p class="px-4 py-2 text-xs text-gray-500">Shares among <%= number_with_delimiter(total) %> qualified visits with recorded hosts.</p>
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Source</th>
+                  <th>Host</th>
                   <th class="right">Visits</th>
                   <th class="right">%</th>
                 </tr>
               </thead>
               <tbody>
-                <% total = @referrers.values.sum %>
                 <% @referrers.first(15).each do |domain, count| %>
                   <tr>
                     <td>
-                      <span class="inline-flex items-center gap-2">
-                        <% if domain == "direct" %>
-                          <span class="pill pill-blue">Direct</span>
-                        <% elsif domain.include?("google") %>
-                          <span class="pill pill-green">Google</span>
-                        <% elsif domain.include?("bing") %>
-                          <span class="pill pill-purple">Bing</span>
-                        <% else %>
-                          <span class="text-gray-700"><%= domain.truncate(30) %></span>
-                        <% end %>
-                      </span>
+                      <span class="text-gray-700"><%= domain == "direct" ? "direct (includes legacy empty hosts)" : domain.truncate(40) %></span>
                     </td>
                     <td class="right font-medium"><%= number_with_delimiter(count) %></td>
-                    <td class="right text-gray-500"><%= percentage(count, total) %>%</td>
+                    <td class="right text-gray-500"><%= percentage(count, total) %></td>
                   </tr>
                 <% end %>
               </tbody>
@@ -215,8 +200,12 @@
     <% c.with_body do %>
       <div class="px-6 py-4">
         <% if @devices.any? %>
+          <% total = @devices.values.sum %>
+          <p class="text-xs text-gray-500">
+            Shares among <%= number_with_delimiter(total) %> of <%= number_with_delimiter(@summary[:human_visits]) %> qualified visits with device data,
+            including the unknown category. Historical device classification may differ.
+          </p>
           <div class="flex gap-8 justify-center py-4">
-            <% total = @devices.values.sum %>
             <% @devices.each do |device, count| %>
               <div class="text-center">
                 <div class="device-icon device-<%= device %> mx-auto mb-2" style="width: 3rem; height: 3rem;">
@@ -224,11 +213,13 @@
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
                   <% elsif device == "mobile" %>
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
-                  <% else %>
+                  <% elsif device == "tablet" %>
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+                  <% else %>
+                    <span aria-hidden="true">?</span>
                   <% end %>
                 </div>
-                <div class="text-2xl font-bold text-gray-900"><%= percentage(count, total).round %>%</div>
+                <div class="text-2xl font-bold text-gray-900"><%= percentage(count, total) %></div>
                 <div class="text-sm text-gray-500 capitalize"><%= device %></div>
                 <div class="text-xs text-gray-400 mt-1"><%= number_with_delimiter(count) %> visits</div>
               </div>
@@ -246,16 +237,19 @@
     <% c.with_body do %>
       <div class="px-2 py-2">
         <% if @paths.any? %>
+          <% total = @paths.values.sum %>
+          <p class="px-4 py-2 text-xs text-gray-500">
+            Shares of <%= number_with_delimiter(total) %> visit–path pairs. Each qualified visit counts once per distinct path.
+          </p>
           <table class="data-table">
             <thead>
               <tr>
                 <th>Page</th>
-                <th class="right">Visits</th>
+                <th class="right">Pairs</th>
                 <th class="right">%</th>
               </tr>
             </thead>
             <tbody>
-              <% total = @paths.values.sum %>
               <% @paths.first(20).each do |path, count| %>
                 <tr>
                   <td>
@@ -266,11 +260,11 @@
                         <code class="text-xs text-gray-400"><%= path %></code>
                       </div>
                     <% else %>
-                      <code class="text-sm bg-gray-100 px-2 py-0.5 rounded text-gray-700"><%= path %></code>
+                      <code class="text-sm bg-gray-100 px-2 py-0.5 rounded text-gray-700"><%= path.presence || "Unknown path" %></code>
                     <% end %>
                   </td>
                   <td class="right font-medium"><%= number_with_delimiter(count) %></td>
-                  <td class="right text-gray-500"><%= percentage(count, total) %>%</td>
+                  <td class="right text-gray-500"><%= percentage(count, total) %></td>
                 </tr>
               <% end %>
             </tbody>
@@ -291,32 +285,23 @@
             <thead>
               <tr>
                 <th>Date</th>
-                <th class="right">Human Visits</th>
-                <th class="right">from Google</th>
-                <th class="right">Visits (raw)</th>
+                <th class="right">Qualified visits</th>
+                <th class="right">google. host prefix</th>
+                <th class="right">Non-internal starts</th>
               </tr>
             </thead>
             <tbody>
-              <% @stats.reverse.each do |stat| %>
+              <% @dates.reverse_each do |date| %>
+                <% stat = @stats[date] %>
                 <tr>
-                  <td class="font-medium">
-                    <%= stat.date.strftime("%a, %b %d") %>
-                    <% if stat.date == Date.current %>
-                      <span class="pill pill-green ml-2">Today</span>
-                    <% end %>
-                  </td>
-                  <td class="right font-medium text-green-600"><%= stat.human_visits ? number_with_delimiter(stat.human_visits) : "—" %></td>
-                  <td class="right text-blue-600"><%= stat.google_visits ? number_with_delimiter(stat.google_visits) : "—" %></td>
-                  <td class="right text-gray-500"><%= number_with_delimiter(stat.visits) %></td>
+                  <td class="font-medium"><%= date %><%= " · partial" if date == @dates.last %><%= " · missing" unless stat %></td>
+                  <td class="right font-medium text-green-600"><%= number_with_delimiter(stat&.human_visits) || "—" %></td>
+                  <td class="right text-blue-600"><%= number_with_delimiter(stat&.google_visits) || "—" %></td>
+                  <td class="right text-gray-500"><%= number_with_delimiter(stat&.visits) || "—" %></td>
                 </tr>
               <% end %>
             </tbody>
           </table>
-          <p class="mt-3 px-2 text-xs text-gray-500">
-            <strong>from Google</strong> is the subset of Human Visits referred by Google search — the column to hold against
-            Search Console clicks for the same day. Expect ours to read a little higher: Console reports web search only and in
-            Pacific time, while this counts Images and Discover too, in UTC.
-          </p>
         <% else %>
           <p class="text-gray-400 text-center py-8">No data for this period</p>
         <% end %>

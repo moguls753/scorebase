@@ -17,19 +17,20 @@
             <thead>
               <tr class="border-b border-gray-200">
                 <th class="py-2 text-left text-gray-600">Date</th>
-                <th class="py-2 text-right text-gray-600">Human Visits</th>
+                <th class="py-2 text-right text-gray-600">Qualified visits</th>
                 <% Score::COMMERCIAL_PARTNERS.each_value do |partner| %>
                   <th class="py-2 text-right text-gray-600"><%= partner.name %> Clicks</th>
                 <% end %>
               </tr>
             </thead>
             <tbody>
-              <% @stats.each do |stat| %>
+              <% @dates.reverse_each do |date| %>
+                <% stat = @stats[date] %>
                 <tr class="border-b border-gray-100 hover:bg-gray-50">
-                  <td class="py-2 text-gray-700"><%= stat.date.strftime("%b %d, %Y") %></td>
-                  <td class="py-2 text-right font-mono font-semibold text-green-600"><%= stat.human_visits ? number_with_delimiter(stat.human_visits) : "—" %></td>
+                  <td class="py-2 text-gray-700"><%= date %><%= " · partial" if date == @dates.last %><%= " · missing" unless stat %></td>
+                  <td class="py-2 text-right font-mono font-semibold text-green-600"><%= number_with_delimiter(stat&.human_visits) || "—" %></td>
                   <% Score::COMMERCIAL_PARTNERS.each_value do |partner| %>
-                    <td class="py-2 text-right font-mono text-teal-600"><%= stat.human_visits ? stat.total_clicks(partner.source) : "—" %></td>
+                    <td class="py-2 text-right font-mono text-teal-600"><%= number_with_delimiter(stat&.total_clicks(partner.source)) || "—" %></td>
                   <% end %>
                 </tr>
               <% end %>
@@ -45,6 +46,7 @@
   <%= render Avo::PanelComponent.new(name: "Top Clicked Scores (Last #{@range_days} Days)") do |c| %>
     <% c.with_body do %>
       <div class="px-6 py-4">
+        <p class="text-xs text-gray-500">Top 20 across partners, using the measured days above for each partner. Missing, invalid or reassigned targets count as events but are not ranked.</p>
         <% if @top_clicked_scores.any? %>
           <table class="min-w-full text-sm">
             <thead>
@@ -56,20 +58,20 @@
               </tr>
             </thead>
             <tbody>
-              <% @top_clicked_scores.each do |score, clicks| %>
+              <% @top_clicked_scores.each do |score, partner, clicks| %>
                 <tr class="border-b border-gray-100 hover:bg-gray-50">
                   <td class="py-2">
                     <%= link_to score.title&.truncate(50) || "Untitled", main_app.score_path(id: score.id), target: "_blank", class: "text-teal-600 hover:underline" %>
                   </td>
                   <td class="py-2 text-gray-500"><%= score.composer&.truncate(30) %></td>
-                  <td class="py-2 text-gray-500"><%= score.partner_name %></td>
+                  <td class="py-2 text-gray-500"><%= partner.name %></td>
                   <td class="py-2 text-right font-mono text-teal-600 font-bold"><%= clicks %></td>
                 </tr>
               <% end %>
             </tbody>
           </table>
         <% else %>
-          <p class="text-gray-500 italic">No clicks recorded yet.</p>
+          <p class="text-gray-500 italic">No matching targets to rank.</p>
         <% end %>
       </div>
     <% end %>
