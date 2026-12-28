@@ -290,7 +290,7 @@ RSpec.describe 'Scores' do
     it 'includes SEO-critical metadata in JSON-LD' do
       score = create(:score,
         title: 'Sonata in C Major', composer: 'J.S. Bach',
-        duration_seconds: 180, page_count: 8, period: 'Baroque',
+        extraction_status: :extracted, duration_seconds: 180, page_count: 8, period: 'Baroque',
         genre: 'Sacred music-Choral music', voicing: 'SATB', instruments: 'A cappella'
       )
       get score_path(id: score.id)
