@@ -107,6 +107,14 @@ RSpec.describe StrettaRefreshJob do
       expect(score).to have_attributes(composer: "Edited", group_key: "hand-set")
     end
 
+    it "refreshes the raw scoring without reassigning the voicing or hub" do
+      score.update!(voicing: "SATB", smd_category: "SATB Choir")
+      raw = "Frauenchor (SA) a cappella"
+      refresh(node.merge(texts: { value: texts.merge(instrument: raw).to_json }))
+      expect(score.stretta_metadata["instrument"]).to eq(raw)
+      expect(score).to have_attributes(voicing: "SATB", smd_category: "SATB Choir", instruments: "Violin")
+    end
+
     it "keeps omitted GraphQL fields but clears explicitly removed values" do
       refresh(node.except(:vendor))
       expect(score.stretta_metadata["vendor"]).to eq("Example Press")

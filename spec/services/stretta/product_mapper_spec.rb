@@ -58,6 +58,37 @@ RSpec.describe Stretta::ProductMapper do
     end
   end
 
+  describe "instrument scoring" do
+    it "takes the code and hub from the raw scoring, preserving instruments and the original metadata" do
+      raw = " Frauenchor\u00a0(SA), Klavier "
+      attributes = mapper.call({ title: "Example", instrument: raw })
+      expect(attributes).to include(voicing: "SA", voicing_status: "normalized", smd_category: "2-Part Choir",
+                                    has_vocal: true, has_vocal_status: "normalized",
+                                    instruments: "Voice, Piano, Choir", instruments_status: "normalized")
+      expect(attributes[:stretta_metadata]).to include(instrument: raw)
+    end
+
+    it "keeps choir and ensemble signals without inventing codes or normalizing instruments" do
+      { "female choir" => "Choir", "mixed chorus" => "Choir", "SSAATTBB Chor" => "Choir",
+        "Frauenchor mit Klavier" => nil }.each do |text, choir|
+        attributes = mapper.call({ title: "Example", instrument: text })
+        expect(attributes).to include(voicing: nil, voicing_status: "not_applicable", smd_category: choir,
+                                      has_vocal: true, has_vocal_status: "normalized",
+                                      instruments: choir, instruments_status: "pending")
+      end
+    end
+
+    it "keeps the vocal flag independent of the exact code and the loose vocal regex" do
+      { "Chor (SATB) oder (SSA)" => [true, "Voice, Choir", "Choir"], "Singstimme" => [true, "Voice", nil],
+        "Posaunenchor" => [false, "Trombone, Brass Band", "Brass Band"],
+        "4 Blockflöten (SATB)" => [false, "Recorder", nil], nil => [false, nil, nil] }.each do |text, expected|
+        attributes = mapper.call({ title: "Chor (SATB)", instrument: text })
+        expect(attributes.values_at(:has_vocal, :instruments, :smd_category)).to eq(expected)
+        expect(attributes).to include(voicing: nil, voicing_status: "not_applicable", has_vocal_status: "normalized")
+      end
+    end
+  end
+
   describe "difficulty" do
     it "maps a level to its grade and German label" do
       expect(mapper.call(product(difficulty: "3")))

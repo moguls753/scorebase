@@ -58,6 +58,20 @@ namespace :stretta do
     puts "representatives: #{Score.where(source: 'stretta', is_group_representative: true).count}"
   end
 
+  desc "Count voicing corrections, or preview one SCORE_ID; apply only with APPLY=1 and its reviewed FINGERPRINT"
+  task backfill_voicings: :environment do
+    id = ENV["SCORE_ID"]
+    apply = ENV["APPLY"]
+    fingerprint = ENV["FINGERPRINT"]
+    abort "Expected one positive SCORE_ID" if id && !id.match?(/\A[1-9]\d*\z/)
+    if apply || fingerprint
+      abort "Expected SCORE_ID, APPLY=1 and FINGERPRINT" unless id && apply == "1" && fingerprint&.match?(/\A[0-9a-f]{64}\z/)
+    end
+
+    result = Stretta::VoicingBackfill.run(id: id, approval: fingerprint)
+    puts result.map { |key, value| "#{key}=#{value}" }.join(" ")
+  end
+
   def report(stats)
     puts stats.sort_by { |_, count| -count }.map { |reason, count| "#{reason}=#{count}" }.join(" ")
   end
