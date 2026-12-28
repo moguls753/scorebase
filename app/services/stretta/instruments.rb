@@ -6,18 +6,17 @@
 #   "2 Trompeten (C), 2 Posaunen, Tuba, Orgel"  -> "Trumpet, Trombone, Tuba, Organ"
 #   "gemischter Chor (SATB) a cappella"         -> voicing "SATB"
 #
-# The tables are derived from the catalogue by token frequency, not written from
-# knowledge of German. Two of them: `ensembles` maps generic ensemble terms to a
-# display name, but only an `instruments` hit counts as normalised — an ensemble
-# must never let a row into an instrument hub it has no instrument for.
+# Only an `instruments` hit counts as normalised. An `ensembles` hit supplies
+# a display name but must not open an instrument hub.
 module Stretta
   class Instruments
     TABLE = JSON.parse(Rails.root.join("config/stretta_instruments.json").read).freeze
     TERMS = TABLE.fetch("instruments").freeze
     ENSEMBLES = TABLE.fetch("ensembles").freeze
-    VOICINGS = TABLE.fetch("voicings").freeze
+    EXACT_VOICINGS = JSON.parse(Rails.root.join("config/stretta_voicings.json").read, allow_duplicate_key: false).freeze
+    ENSEMBLE_DEFAULTS = TABLE.fetch("voicings").freeze
     # Longest key first: "women's choir" contains "men's choir".
-    VOICING_KEYS_LONGEST_FIRST = VOICINGS.keys.sort_by { |key| -key.length }.freeze
+    VOICING_KEYS_LONGEST_FIRST = ENSEMBLE_DEFAULTS.keys.sort_by { |key| -key.length }.freeze
 
     # Three traps: /x mode eats the space inside "ad lib", Ruby's \s is ASCII-only
     # where the corpus carries NBSP and U+200B, and String#strip leaves the dot on
@@ -77,24 +76,35 @@ module Stretta
         lookup(text, TERMS).any?
       end
 
-      # Canonical code or nil. Never German plain text: the voicing scopes match with
-      # LIKE, and SQLite's LIKE is ASCII case-insensitive, so 'gemischter Chor'
-      # LIKE '%S%' is true and would file the row under every voice type at once.
-      def voicing(text)
-        return nil if text.blank?
+      # Review complete phrases only. An explicit null rules out even a bracketed code.
+      def voicing(text, exact_only: false)
+        return if text.blank?
 
-        folded = fold(text)
-        if folded.match?(VOCAL)
-          text.scan(ROUND) do |bracket|
-            code = bracket[1..-2].to_s.strip.upcase
-            return code if code.match?(VOICING_CODE)
-          end
-        end
+        key = text.gsub(/[[:space:]]+/, " ").delete_prefix(" ").delete_suffix(" ")
+        EXACT_VOICINGS.fetch(key) { bracket_voicing(text) unless exact_only }
+      end
 
-        VOICING_KEYS_LONGEST_FIRST.each do |ensemble|
-          return VOICINGS[ensemble] if folded.include?(ensemble)
+      def bracket_voicing(text)
+        return unless fold(text).match?(VOCAL)
+
+        text.scan(ROUND) do |bracket|
+          code = bracket[1..-2].to_s.strip.upcase
+          return code if code.match?(VOICING_CODE)
         end
         nil
+      end
+
+      # The old default is evidence of singing, not of a specific combination of voices.
+      def ensemble_default(text)
+        folded = fold(text)
+        ensemble = VOICING_KEYS_LONGEST_FIRST.find { |key| folded.include?(key) }
+        ENSEMBLE_DEFAULTS[ensemble]
+      end
+
+      def vocal?(text)
+        return false if text.blank?
+
+        tokens(text).any? { |token| TERMS[token] == "voice" || ENSEMBLES[token] == "choir" } || ensemble_default(text).present?
       end
 
       # The ensemble hub this scoring belongs to, or nil. Values come out of
@@ -103,11 +113,11 @@ module Stretta
       # the opposite: an explicit mapping onto categories that already exist.
       #
       # Choir first: a choral work with orchestra is a choral work.
-      def hub_category(scoring)
+      def hub_category(scoring, code: voicing(scoring))
         ensembles = lookup(scoring, ENSEMBLES)
 
         if ensembles.include?("choir")
-          code = voicing(scoring)
+          return "2-Part Choir" if %w[SA SS].include?(code)
           return CHOIR_CODES.include?(code) ? "#{code} Choir" : "Choir"
         end
         return brass_category(scoring) if ensembles.include?("brass band")

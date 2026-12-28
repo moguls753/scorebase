@@ -49,6 +49,18 @@ RSpec.describe Stretta::Importer do
     end
   end
 
+  it "corrects the old choir default on import and leaves an identical re-import unchanged" do
+    item = { handle: "42", title: "Example", itemtype: "Partitur", instrument: "Frauenchor (SS), Orgel",
+             available_for_sale: true }
+    score = create(:score, :stretta, external_id: item[:handle], voicing: "SSA", smd_category: "SSA Choir",
+                                     group_key: "hand-set")
+    described_class.new.import([item])
+    expect(score.reload).to have_attributes(voicing: "SS", smd_category: "2-Part Choir", group_key: "hand-set")
+    travel_to(1.day.from_now) do
+      expect { described_class.new.import([item]) }.not_to change { score.reload.updated_at }
+    end
+  end
+
   # The columns another job owns. Without this the sync writes back the raw name
   # that NormalizeComposersJob canonicalised the night before, and the row drops off
   # its hub and into the LLM queue — every single day.

@@ -57,24 +57,48 @@ RSpec.describe Stretta::Instruments do
       expect(described_class.voicing("4 Blockflöten (SATB)")).to be_nil
     end
 
-    # SSA is 61% of Frauenchor rows that spell a code; SSAA is 23%.
-    it "defaults a women's choir to SSA, the majority spelling" do
-      expect(described_class.voicing("Frauenchor, Klavier")).to eq("SSA")
+    it "matches the entire scoring, ignoring only whitespace differences" do
+      expect(described_class.voicing("\tFrauenchor\u00a0 (SA),\n Klavier ")).to eq("SA")
+      expect(described_class.voicing("Frauenchor (SA), Orgel")).to eq("SA")
+      expect(described_class.voicing("Frauenchor (SS), Orgel")).to eq("SS")
+      expect(described_class.voicing("Männerchor (TB) a cappella")).to eq("TB")
+      ["Frauenchor (sa), Klavier", "frauenchor (SA), Klavier", "Frauenchor (SA); Klavier",
+       "Frauenchor (SA),Klavier", "Mannerchor (TB) a cappella", "Frauenchor (SA), Klavier.",
+       "Frauenchor (SA), Klavier\0"].each do |text|
+        expect(described_class.voicing(text)).to be_nil
+      end
     end
 
-    # "women's choir" contains "men's choir" as a substring.
-    it "does not read a women's choir as a men's choir" do
-      expect(described_class.voicing("women's choir")).to eq("SSA")
+    it "does not guess from a choir name or an unreviewed short code" do
+      [nil, "", "  ", "Frauenchor", "Frauenchor, Klavier", "women's choir", "gemischter Chor", "Männerchor",
+       "Kinderchor, Orgel", "Soli (SA), Klavier", "2 Blockflöten (SA)", "Frauenchor (SA) oder (SS)",
+       "Frauenchor (SA), Klavier, Solisten", "Frauenchor (SA) divisi", "Chor (TB)"].each do |text|
+        expect(described_class.voicing(text)).to be_nil
+      end
     end
 
-    # Only 4% of Kinderchor rows ever spell a code, and they disagree.
-    it "refuses to guess for a children's choir" do
-      expect(described_class.voicing("Kinderchor, Orgel")).to be_nil
+    it "honours an explicit null before scanning brackets, retaining the long-code fallback elsewhere" do
+      expect(described_class.voicing("Chor (SATB) oder (SSA)")).to be_nil
+      expect(described_class.voicing("Frauenchor ( ssaa )")).to eq("SSAA")
+      expect(described_class.voicing("GCH (SSAATTBB)")).to eq("SSAATTBB")
+      expect(described_class.voicing("Chor (SA) und (SAB) (SATB)")).to eq("SAB")
     end
+  end
 
-    it "never returns German plain text, which LIKE-based voicing scopes would mis-file" do
-      %w[Frauenchor Männerchor].each do |ensemble|
-        expect(described_class.voicing(ensemble)).to match(/\A[SATB]+\z/)
+  describe "config/stretta_voicings.json" do
+    it "has unique canonical keys and only assigns visible codes with existing choir hubs" do
+      entries = JSON.parse(Rails.root.join("config/stretta_voicings.json").read, allow_duplicate_key: false)
+      expect(entries).to include("Frauenchor" => nil, "Chor (SATB) oder (SSA)" => nil)
+      hubs = { "SA" => "2-Part Choir", "SS" => "2-Part Choir", "TB" => "TB Choir" }
+      entries.each do |text, code|
+        expect(text).to be_present
+        expect(text).to eq(text.squish)
+        expect(described_class.voicing(text)).to eq(code)
+        next if code.nil?
+
+        expect(text).to include("(#{code})")
+        expect(described_class.hub_category(text)).to eq(hubs.fetch(code))
+        expect(HubDataBuilder::ENSEMBLE_CATEGORIES_FLAT).to include(hubs.fetch(code))
       end
     end
   end
@@ -87,6 +111,18 @@ RSpec.describe Stretta::Instruments do
       expect(described_class.hub_category("sinfonisches Blasorchester")).to eq("Concert Band")
       expect(described_class.hub_category("gemischter Chor (SATB) a cappella")).to eq("SATB Choir")
       expect(described_class.hub_category("Streichorchester")).to eq("Orchestra")
+    end
+
+    it "uses the existing localized two-part, TB and generic choir hubs" do
+      { "Frauenchor (SA) a cappella" => ["2-Part Choir", "Zweistimmiger Chor"],
+        "Frauenchor (SS), Orgel" => ["2-Part Choir", "Zweistimmiger Chor"],
+        "Männerchor (TB), Klavier" => ["TB Choir", "TB-Chor"],
+        "Chor (SATB) oder (SSA)" => ["Choir", "Chor"] }.each do |text, names|
+        category = described_class.hub_category(text)
+        expect(category).to eq(names.first)
+        expect(%i[en de].map { |locale| I18n.t!("hub.ensemble_names.#{category.parameterize.underscore}", locale: locale) })
+          .to eq(names)
+      end
     end
 
     it "reads a choral work with orchestra as choral" do

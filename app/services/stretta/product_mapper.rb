@@ -33,6 +33,19 @@ module Stretta
       metadata.slice(*METADATA_ORDER).merge(metadata)
     end
 
+    # An ensemble alone can be vocal but still has no normalized instrument.
+    def self.instrument_attributes(scoring, voicing: Instruments.voicing(scoring))
+      {
+        instruments: Instruments.parse(scoring),
+        instruments_status: Instruments.normalized?(scoring) ? "normalized" : "pending",
+        smd_category: Instruments.hub_category(scoring, code: voicing),
+        voicing: voicing,
+        voicing_status: voicing.present? ? "normalized" : "not_applicable",
+        has_vocal: voicing.present? || Instruments.vocal?(scoring),
+        has_vocal_status: "normalized"
+      }
+    end
+
     def initialize(composer_index: nil, now: Time.current)
       @composer_index = composer_index
       @now = now
@@ -45,7 +58,7 @@ module Stretta
 
       base(product, title)
         .merge(composer_attributes(product))
-        .merge(instrument_attributes(product[:instrument]))
+        .merge(self.class.instrument_attributes(product[:instrument]))
         .merge(grade_attributes(product[:difficulty]))
         .merge(metadata_attributes(product, classification_reason))
     end
@@ -64,7 +77,6 @@ module Stretta
         original_price_eur: product[:compare_at_price],
         available_for_sale: product[:available_for_sale],
         page_count: page_count(product[:pages]),
-        smd_category: Instruments.hub_category(product[:instrument]),
         thumbnail_url: product[:image_url],
         work_key: work_key(product),
         group_key: Grouping.key(product),
@@ -115,23 +127,6 @@ module Stretta
 
     def lookup(name)
       @composer_index ? @composer_index[name] : ComposerMapping.lookup(name)
-    end
-
-    # instruments_status follows the VALID_INSTRUMENTS hit, not the column: a row
-    # whose scoring only resolved to an ensemble shows "Wind Band" but stays
-    # pending, because calling an unhubbable value "normalized" bars it forever.
-    def instrument_attributes(scoring)
-      instruments = Instruments.parse(scoring)
-      voicing = Instruments.voicing(scoring)
-
-      {
-        instruments: instruments,
-        instruments_status: Instruments.normalized?(scoring) ? "normalized" : "pending",
-        voicing: voicing,
-        voicing_status: voicing.present? ? "normalized" : "not_applicable",
-        has_vocal: voicing.present? || instruments.to_s.include?("Voice"),
-        has_vocal_status: "normalized"
-      }
     end
 
     # Ranges occur ("2-3", 20,353 rows); to_i takes the lower bound, which is the
