@@ -115,20 +115,14 @@ class VoicingNormalizer
 
   def normalize_single(score)
     response = @client.chat_json(build_single_prompt(score))
-
-    Result.new(
-      voicing: response["voicing"],
-      instruments: response["instruments"],
-      confidence: response["confidence"],
-      error: nil
-    )
+    build_result(response)
   rescue => e
     error_result(e)
   end
 
   def normalize_batch(scores)
     results = @client.chat_json_array(build_batch_prompt(scores))
-    parse_batch_response(results, scores.length)
+    LlmScoreResponse.in_prompt_order(results, scores.length).map { |response| build_result(response) }
   rescue => e
     Array.new(scores.length) { error_result(e) }
   end
@@ -162,17 +156,19 @@ class VoicingNormalizer
     parts.join("\n")
   end
 
-  def parse_batch_response(results, count)
-    Array.new(count) do |i|
-      result = results.find { |r| r.is_a?(Hash) && r["id"].to_i == i + 1 } || results[i]
-      result = {} unless result.is_a?(Hash)
-      Result.new(
-        voicing: result["voicing"],
-        instruments: result["instruments"],
-        confidence: result["confidence"],
-        error: nil
-      )
+  def build_result(response)
+    unless LlmScoreResponse.text_or_null?(response, "voicing") &&
+        LlmScoreResponse.text_or_null?(response, "instruments") &&
+        response["voicing"].nil? == response["instruments"].nil?
+      return Result.new(voicing: nil, instruments: nil, confidence: nil, error: "Invalid response")
     end
+
+    Result.new(
+      voicing: response["voicing"],
+      instruments: response["instruments"],
+      confidence: response["confidence"],
+      error: nil
+    )
   end
 
   def error_result(error)
