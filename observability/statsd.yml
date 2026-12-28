@@ -12,6 +12,22 @@ mappings:
     histogram_options:
       buckets: [0.01, 0.025, 0.05, 0.1, 0.2, 0.35, 0.5, 0.75, 1, 2, 5, 10, 30, 60]
 
+  - match: '^scorebase\.queue\.(unmarked|likely_bot|prefetch)$'
+    match_type: regex
+    match_metric_type: observer
+    name: scorebase_queue_duration_seconds
+    labels:
+      traffic: "$1"
+    observer_type: histogram
+    histogram_options:
+      buckets: [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 18, 20, 30, 60, 120]
+
+  - match: '^scorebase\.puma\.(busy_threads|max_threads|backlog)$'
+    match_type: regex
+    match_metric_type: gauge
+    name: scorebase_puma_${1}
+    ttl: 30s
+
   - match: '^scorebase\.job\.(default|extractions|galleries|thumbnails|pdfs|rag|other)\.(returned|failed)$'
     match_type: regex
     match_metric_type: observer

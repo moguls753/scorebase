@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "rails_helper"
+require "puma"
 
 RSpec.describe ScorebaseMetrics, type: :request do
   let(:browser) { { "HTTP_USER_AGENT" => "Mozilla/5.0 (desktop browser)" } }
@@ -38,6 +39,41 @@ RSpec.describe ScorebaseMetrics, type: :request do
       get scores_path(q: "private query"), headers: browser
       get root_path(instrument: "piano"), headers: browser
       2.times { expect(packet).to match(/\Ascorebase\.request\.search\.unmarked\.ok:\d+\|ms\z/) }
+      expect(@receiver.recv_nonblock(1024, exception: false)).to eq(:wait_readable)
+    end
+
+    it "reports the proxy wait at Rack entry in the same datagram as the action" do
+      now = 1_800_000_000_000
+      allow(Process).to receive(:clock_gettime).and_call_original
+      allow(Process).to receive(:clock_gettime).with(Process::CLOCK_REALTIME, :millisecond).and_return(now)
+      middleware = described_class::RequestStart.new(lambda do |env|
+        payload = { request: ActionDispatch::Request.new(env), controller: "HubPagesController", status: 200 }
+        ActiveSupport::Notifications.publish("process_action.action_controller", 1.0, 1.125, "id", payload)
+        [200, {}, []]
+      end)
+      action = "scorebase.request.hub.unmarked.ok:125|ms"
+      middleware.call(browser.merge("HTTP_X_REQUEST_START" => "t=#{now - 9500}"))
+      expect(packet).to eq("#{action}\nscorebase.queue.unmarked:9500|ms")
+
+      ["t=#{now + 1}", "t=#{now - 120_001}", "t=123456789012x", "t=#{now},t=#{now}"].each do |header|
+        middleware.call(browser.merge("HTTP_X_REQUEST_START" => header))
+        expect(packet).to eq(action)
+      end
+    end
+
+    it "aggregates fresh Puma workers without counting the backlog as busy threads" do
+      workers = [0, 2].map do |free|
+        { last_checkin: Time.now.utc.iso8601, last_status: { max_threads: 3, pool_capacity: free, backlog: free.zero? ? 7 : 0 } }
+      end
+      allow(Puma).to receive(:stats_hash).and_return(worker_status: workers, booted_workers: 2)
+      publisher = described_class.new(@path)
+      publisher.sample_puma
+      expect(packet.lines(chomp: true)).to contain_exactly(
+        "scorebase.puma.busy_threads:4|g", "scorebase.puma.max_threads:6|g", "scorebase.puma.backlog:7|g"
+      )
+
+      workers.first[:last_checkin] = 1.minute.ago.iso8601
+      publisher.sample_puma
       expect(@receiver.recv_nonblock(1024, exception: false)).to eq(:wait_readable)
     end
 

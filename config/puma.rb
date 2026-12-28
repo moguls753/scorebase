@@ -34,6 +34,15 @@ port ENV.fetch("PORT", 3000)
 # Allow puma to be restarted by `bin/rails restart` command.
 plugin :tmp_restart
 
+if (metrics_path = ENV["SCOREBASE_STATSD_SOCKET"]) && !metrics_path.empty?
+  # after_booted also fires at the end of a phased restart.
+  sampler = nil
+  after_booted do
+    require_relative "../lib/scorebase_metrics"
+    sampler = ScorebaseMetrics.start_puma(metrics_path) unless sampler&.alive?
+  end
+end
+
 # Run the Solid Queue supervisor inside of Puma for single-server deployments.
 plugin :solid_queue if ENV["SOLID_QUEUE_IN_PUMA"]
 
