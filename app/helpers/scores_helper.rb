@@ -215,7 +215,7 @@ module ScoresHelper
 
     # Musical attributes (key, instruments, difficulty, genre for SMD)
     attrs = []
-    attrs << score.key_signature if score.key_signature.present?
+    attrs << score.current_key_signature if score.current_key_signature.present?
     attrs << score.instruments if score.instruments.present?
 
     if (level = score_difficulty_level(score))
@@ -391,13 +391,13 @@ module ScoresHelper
     end
 
     # Key signature - descriptive, not linkable (too broad for discovery)
-    if score.key_signature.present?
-      facts << fact_entry("score.key", score.key_signature)
+    if (key = score.current_key_signature.presence)
+      facts << fact_entry("score.key", key)
     end
 
     # Time signature - descriptive, not linkable (4/4 = half the catalog)
-    if score.time_signature.present?
-      facts << fact_entry("score.time", score.time_signature)
+    if (time = score.current_time_signature.presence)
+      facts << fact_entry("score.time", time)
     end
 
     # Voicing - linkable
@@ -413,12 +413,12 @@ module ScoresHelper
     end
 
     # Pitch range - MusicXML extraction OR partner metadata fallback
-    range = format_pitch_range(score.lowest_pitch, score.highest_pitch, semitones: score.ambitus_semitones)
+    range = format_pitch_range(score.lowest_pitch, score.highest_pitch, semitones: score.ambitus_semitones) if score.extraction_extracted?
     range ||= score.pitch_range.presence
     facts << fact_entry("score.range", range) if range
 
     # Tempo
-    tempo = format_tempo(score.tempo_marking, score.tempo_bpm)
+    tempo = format_tempo(score.current_tempo_marking, score.current_tempo_bpm)
     facts << fact_entry("score.tempo", tempo) if tempo
 
     # Duration (uses effective_duration to include estimated durations)
@@ -431,9 +431,11 @@ module ScoresHelper
     end
 
     # Non-linkable facts
-    facts << { label: t("score.measures"), value: positive_or_nil(score.measure_count) }
-    facts << { label: t("score.texture"), value: translate_texture(score.texture_type) }
-    facts << { label: t("score.parts"), value: positive_or_nil(score.num_parts) }
+    if score.extraction_extracted?
+      facts << { label: t("score.measures"), value: positive_or_nil(score.measure_count) }
+      facts << { label: t("score.texture"), value: translate_texture(score.texture_type) }
+    end
+    facts << { label: t("score.parts"), value: positive_or_nil(score.current_num_parts) }
     facts << { label: t("score.instruments"), value: score.instruments }
     facts << { label: t("score.page_count"), value: positive_or_nil(score.page_count) }
 
@@ -622,7 +624,7 @@ module ScoresHelper
 
   # Check if score has pitch range data worth showing
   def has_pitch_ranges?(score)
-    score.pitch_range_per_part.present?
+    score.extraction_extracted? && score.pitch_range_per_part.present?
   end
 
   # ─────────────────────────────────────────────────────────────────
@@ -747,7 +749,7 @@ module ScoresHelper
     data["musicArrangement"] = arrangement if arrangement.present?
 
     # Musical key
-    data["musicalKey"] = score.primary_key_signature if score.key_signature.present?
+    data["musicalKey"] = score.primary_key_signature if score.current_key_signature.present?
 
     # Time signature
     data["timeRequired"] = format_duration_iso8601(score.effective_duration) if score.effective_duration.to_f > 0
@@ -772,7 +774,7 @@ module ScoresHelper
       data["lyrics"] = {
         "@type" => "CreativeWork",
         "text" => score.lyrics.truncate(500),
-        "inLanguage" => score.lyrics_language || score.language || "en"
+        "inLanguage" => score.current_lyrics_language || score.language || "en"
       }
     end
 
@@ -876,10 +878,10 @@ module ScoresHelper
     if score.pedagogical_grade.present? && GRADE_TO_LEVEL[score.pedagogical_grade]
       GRADE_TO_LEVEL[score.pedagogical_grade]
     # Fallback to computed_difficulty (algorithmic)
-    elsif score.computed_difficulty.present?
-      score.computed_difficulty.to_i.clamp(1, 5)
+    elsif (level = score.current_computed_difficulty)
+      level.to_i.clamp(1, 5)
     # Fallback to melodic_complexity
-    elsif score.melodic_complexity.present?
+    elsif score.extraction_extracted? && score.melodic_complexity.present?
       mc = score.melodic_complexity.to_f
       if    mc < 0.2 then 1
       elsif mc < 0.4 then 2

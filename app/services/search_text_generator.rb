@@ -401,6 +401,7 @@ class SearchTextGenerator
   end
 
   def build_common_metadata(score)
+    use_vocal = score.vocal_classification_usable?
     {
       title: score.title,
       composer: clean_composer(score.composer),
@@ -409,12 +410,12 @@ class SearchTextGenerator
       genre: score.genre,
       voicing: score.voicing,
       instruments: score.instruments,
-      key_signature: score.key_signature,
-      time_signature: map_time_sig(score.time_signature),
+      key_signature: score.current_key_signature,
+      time_signature: map_time_sig(score.current_time_signature),
       difficulty_level: difficulty_label(score),
-      has_vocal: score.has_vocal,
-      is_instrumental: score.is_instrumental?,
-      tempo_marking: score.tempo_marking
+      has_vocal: (score.has_vocal if use_vocal),
+      is_instrumental: (score.is_instrumental? if use_vocal),
+      tempo_marking: score.current_tempo_marking
     }
   end
 
@@ -541,7 +542,7 @@ class SearchTextGenerator
 
     # Algorithm-only: use neutral language to avoid misleading embeddings
     # "technically accessible" won't match "easy beginner" searches
-    level = score.computed_difficulty
+    level = score.current_computed_difficulty
     return nil unless level
 
     case level

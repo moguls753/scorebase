@@ -241,6 +241,7 @@
 #
 class Score < ApplicationRecord
   include Commercial
+  include MusicFacts
   include Thumbnailable
   include Galleried
   include PdfSyncable
@@ -1000,7 +1001,7 @@ class Score < ApplicationRecord
 
   # Helper method to get first key signature (some scores have multiple)
   def primary_key_signature
-    key_signature&.split(",")&.first&.strip
+    current_key_signature&.split(",")&.first&.strip
   end
 
   # Primary instrument for display on score cards
@@ -1020,19 +1021,19 @@ class Score < ApplicationRecord
 
   # Helper method to get first time signature
   def primary_time_signature
-    time_signature&.split(",")&.first&.strip
+    current_time_signature&.split(",")&.first&.strip
   end
 
   # Effective tempo: prefer metronome mark, fall back to estimated from text
   # Use this instead of tempo_bpm directly to include estimated tempos
   def effective_tempo
-    tempo_bpm || estimated_tempo_bpm
+    current_tempo_bpm || (estimated_tempo_bpm if extraction_extracted?)
   end
 
   # Effective duration: prefer Python-calculated, fall back to Ruby-estimated
   # Use this instead of duration_seconds directly to include estimated durations
   def effective_duration
-    duration_seconds || estimated_duration_seconds
+    duration_seconds || estimated_duration_seconds if extraction_extracted?
   end
 
   # Helper to parse genre field (filters out NA/N/A values)
@@ -1206,9 +1207,9 @@ class Score < ApplicationRecord
 
   def has_music_details?
     voicing.present? ||
-      key_signature.present? ||
-      time_signature.present? ||
-      num_parts.to_i.positive? ||
+      current_key_signature.present? ||
+      current_time_signature.present? ||
+      current_num_parts.to_i.positive? ||
       language.present? ||
       instruments.present? ||
       page_count.to_i.positive? ||
