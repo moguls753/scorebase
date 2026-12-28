@@ -9,7 +9,7 @@
 #   results.first.grade         # => "Grade 4-5" or nil
 #   results.first.grade_de      # => "Mittelstufe I" or nil
 #   results.first.confidence    # => "high", "medium", "low"
-#   results.first.success?      # => true (API call succeeded)
+#   results.first.success?      # => true (valid response, even if grade is nil)
 #   results.first.found?        # => true (grade was identified)
 #
 class PedagogicalGradeInferrer
@@ -137,7 +137,7 @@ class PedagogicalGradeInferrer
 
   def infer_batch(scores)
     results = @client.chat_json_array(build_batch_prompt(scores))
-    parse_batch_response(results, scores.length)
+    LlmScoreResponse.in_prompt_order(results, scores.length).map { |response| build_result(response) }
   rescue => e
     Array.new(scores.length) { error_result(e) }
   end
@@ -159,7 +159,10 @@ class PedagogicalGradeInferrer
   end
 
   def build_result(response)
-    return Result.new(grade: nil, grade_de: nil, confidence: nil, reasoning: nil, error: "Invalid response") unless response.is_a?(Hash)
+    unless LlmScoreResponse.text_or_null?(response, "grade_international") &&
+        LlmScoreResponse.text_or_null?(response, "grade_german", optional: true)
+      return Result.new(grade: nil, grade_de: nil, confidence: nil, reasoning: nil, error: "Invalid response")
+    end
 
     grade = response["grade_international"]
     grade_de = response["grade_german"]
@@ -177,14 +180,6 @@ class PedagogicalGradeInferrer
       reasoning: response["reasoning"],
       error: nil
     )
-  end
-
-  def parse_batch_response(results, count)
-    Array.new(count) do |i|
-      result = results.find { |r| r.is_a?(Hash) && r["id"].to_i == i + 1 } || results[i]
-      result = {} unless result.is_a?(Hash)
-      build_result(result)
-    end
   end
 
   def valid_grade?(grade)

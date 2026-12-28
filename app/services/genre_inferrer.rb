@@ -7,7 +7,7 @@
 #   results = inferrer.infer(scores)  # handles single or multiple
 #   results.first.genre      # => "Motet" or nil
 #   results.first.confidence # => "high", "medium", "low"
-#   results.first.success?   # => true (API call succeeded, even if genre is nil)
+#   results.first.success?   # => true (valid response, even if genre is nil)
 #   results.first.found?     # => true (genre was identified)
 #
 class GenreInferrer
@@ -15,7 +15,7 @@ class GenreInferrer
   GENRES = YAML.load_file(VOCABULARY_PATH).fetch("genres").freeze
 
   Result = Data.define(:genre, :confidence, :error) do
-    def success? = error.nil?       # API call succeeded (genre may be nil if not determinable)
+    def success? = error.nil?       # A valid response can have a nil genre
     def found? = genre.present?     # Genre was identified
   end
 
@@ -109,7 +109,7 @@ class GenreInferrer
 
   def infer_batch(scores)
     results = @client.chat_json_array(build_batch_prompt(scores))
-    parse_batch_response(results, scores.length)
+    LlmScoreResponse.in_prompt_order(results, scores.length).map { |response| build_result(response) }
   rescue => e
     Array.new(scores.length) { error_result(e) }
   end
@@ -161,7 +161,9 @@ class GenreInferrer
   end
 
   def build_result(response)
-    return Result.new(genre: nil, confidence: nil, error: "Invalid response format") unless response.is_a?(Hash)
+    unless LlmScoreResponse.text_or_null?(response, "genre")
+      return Result.new(genre: nil, confidence: nil, error: "Invalid response format")
+    end
 
     genre = response["genre"]
 
@@ -172,14 +174,6 @@ class GenreInferrer
     end
 
     Result.new(genre: genre, confidence: response["confidence"], error: nil)
-  end
-
-  def parse_batch_response(results, count)
-    Array.new(count) do |i|
-      result = results.find { |r| r.is_a?(Hash) && r["id"].to_i == i + 1 } || results[i]
-      result = {} unless result.is_a?(Hash)
-      build_result(result)
-    end
   end
 
   def error_result(error)

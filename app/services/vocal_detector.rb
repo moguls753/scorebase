@@ -95,19 +95,14 @@ class VocalDetector
 
   def detect_single(score)
     response = @client.chat_json(build_single_prompt(score))
-
-    Result.new(
-      has_vocal: response["has_vocal"],
-      confidence: response["confidence"],
-      error: nil
-    )
+    build_result(response)
   rescue => e
     error_result(e)
   end
 
   def detect_batch(scores)
     results = @client.chat_json_array(build_batch_prompt(scores))
-    parse_batch_response(results, scores.length)
+    LlmScoreResponse.in_prompt_order(results, scores.length).map { |response| build_result(response) }
   rescue => e
     Array.new(scores.length) { error_result(e) }
   end
@@ -160,16 +155,16 @@ class VocalDetector
     "unknown"
   end
 
-  def parse_batch_response(results, count)
-    Array.new(count) do |i|
-      result = results.find { |r| r.is_a?(Hash) && r["id"].to_i == i + 1 } || results[i]
-      result = {} unless result.is_a?(Hash)
-      Result.new(
-        has_vocal: result["has_vocal"],
-        confidence: result["confidence"],
-        error: nil
-      )
+  def build_result(response)
+    unless response.is_a?(Hash) && [true, false].include?(response["has_vocal"])
+      return Result.new(has_vocal: nil, confidence: nil, error: "Invalid response")
     end
+
+    Result.new(
+      has_vocal: response["has_vocal"],
+      confidence: response["confidence"],
+      error: nil
+    )
   end
 
   def error_result(error)
