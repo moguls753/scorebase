@@ -413,7 +413,7 @@ module ScoresHelper
     end
 
     # Pitch range - MusicXML extraction OR partner metadata fallback
-    range = format_pitch_range(score.lowest_pitch, score.highest_pitch)
+    range = format_pitch_range(score.lowest_pitch, score.highest_pitch, semitones: score.ambitus_semitones)
     range ||= score.pitch_range.presence
     facts << fact_entry("score.range", range) if range
 
@@ -611,17 +611,9 @@ module ScoresHelper
     end
   end
 
-  # Format pitch range with locale-aware notation
-  # English: "C3 – G5" (Scientific)
-  # German:  "c – g''" (Helmholtz)
-  def format_pitch_range(low, high)
-    return nil if low.blank? || high.blank?
-
-    if I18n.locale == :de
-      "#{to_helmholtz(low)} – #{to_helmholtz(high)}"
-    else
-      "#{low} – #{high}"
-    end
+  def format_pitch_range(low, high, semitones: nil)
+    pitches = Music21PitchRange.parse(low, high, semitones:)
+    pitch_range_label(pitches) if pitches
   end
 
   def has_extracted_data?(score)
@@ -641,27 +633,19 @@ module ScoresHelper
   MIDI_RANGE_MIN = 36  # C2
   MIDI_RANGE_MAX = 84  # C6
 
-  # Format pitch range from hash: "C3 – G5"
-  def format_part_range(range_data)
-    low, high = extract_range(range_data)
-    format_pitch_range(low, high)
-  end
+  def pitch_range_rows(score)
+    return [] unless has_pitch_ranges?(score) && score.pitch_range_per_part.is_a?(Hash)
 
-  # Calculate CSS style for pitch range bar visualization
-  def pitch_range_bar_style(range_data)
-    low, high = extract_range(range_data)
-    return "" if low.blank? || high.blank?
+    spans = score.voice_ranges
+    score.pitch_range_per_part.filter_map do |part, data|
+      next unless data.is_a?(Hash)
 
-    low_midi = pitch_to_midi(low)
-    high_midi = pitch_to_midi(high)
-    return "" if low_midi.nil? || high_midi.nil?
+      semitones = spans[part] if spans.is_a?(Hash)
+      pitches = Music21PitchRange.parse(*extract_range(data), semitones:)
+      next unless pitches
 
-    range_span = MIDI_RANGE_MAX - MIDI_RANGE_MIN
-    left_pct = ((low_midi - MIDI_RANGE_MIN).to_f / range_span * 100).clamp(0, 100)
-    right_pct = ((high_midi - MIDI_RANGE_MIN).to_f / range_span * 100).clamp(0, 100)
-    width_pct = [right_pct - left_pct, 5].max # Minimum 5% width for visibility
-
-    "left: #{left_pct.round(1)}%; width: #{width_pct.round(1)}%"
+      { part:, notes: pitch_range_label(pitches), style: pitch_range_bar_style(pitches) }
+    end
   end
 
   # ─────────────────────────────────────────────────────────────────
@@ -932,48 +916,22 @@ module ScoresHelper
     [low, high]
   end
 
-  # Convert pitch name (e.g., "C4", "F#3") to MIDI note number
-  def pitch_to_midi(pitch_name)
-    return nil if pitch_name.blank?
-
-    match = pitch_name.to_s.match(/^([A-Ga-g])([#b]?)(-?\d+)$/)
-    return nil unless match
-
-    note = match[1].upcase
-    accidental = match[2]
-    octave = match[3].to_i
-
-    semitones = { "C" => 0, "D" => 2, "E" => 4, "F" => 5, "G" => 7, "A" => 9, "B" => 11 }
-    offset = semitones[note]
-    return nil unless offset
-
-    offset += 1 if accidental == "#"
-    offset -= 1 if accidental == "b"
-
-    (octave + 1) * 12 + offset
+  def pitch_range_label(pitches)
+    pitches.map { |pitch| I18n.locale == :de ? pitch.helmholtz : pitch.scientific }.join(" – ")
   end
 
-  # Scientific pitch to Helmholtz notation
-  # C2 -> C, C3 -> c, C4 -> c', C5 -> c'', G5 -> g''
-  def to_helmholtz(pitch)
-    return pitch if pitch.blank?
+  def pitch_range_bar_style(pitches)
+    low, high = pitches.map(&:midi)
+    return if high < MIDI_RANGE_MIN || low > MIDI_RANGE_MAX
 
-    match = pitch.to_s.match(/^([A-Ga-g])([#b]?)(-?\d+)$/)
-    return pitch unless match
+    low = [low, MIDI_RANGE_MIN].max
+    high = [high, MIDI_RANGE_MAX].min
+    span = MIDI_RANGE_MAX - MIDI_RANGE_MIN
+    left = ((low - MIDI_RANGE_MIN) * 100.0 / span).round(2)
+    return "left: #{left}%; width: 4px; transform: translateX(-50%)" if low == high
 
-    note, accidental, octave = match[1], match[2], match[3].to_i
-
-    case octave
-    when 0 then "#{note.upcase}#{accidental},,"
-    when 1 then "#{note.upcase}#{accidental},"
-    when 2 then "#{note.upcase}#{accidental}"
-    when 3 then "#{note.downcase}#{accidental}"
-    when 4 then "#{note.downcase}#{accidental}'"
-    when 5 then "#{note.downcase}#{accidental}''"
-    when 6 then "#{note.downcase}#{accidental}'''"
-    when 7 then "#{note.downcase}#{accidental}''''"
-    else pitch
-    end
+    width = ((high - low) * 100.0 / span).round(2)
+    "left: #{left}%; width: #{width}%"
   end
 
   # ─────────────────────────────────────────────────────────────────
