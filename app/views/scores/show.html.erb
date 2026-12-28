@@ -162,18 +162,20 @@
         <% end %>
 
         <%# 5. PITCH RANGES - Visual pitch bars with C4 reference %>
-        <% if has_pitch_ranges?(@score) %>
+        <% ranges = pitch_range_rows(@score) %>
+        <% if ranges.any? %>
           <div class="mm-card p-3 sm:p-4">
             <%= score_section_header("♫", "score.pitch_ranges") %>
             <div class="vocal-ranges mt-4">
-              <% @score.pitch_range_per_part.each do |part_name, range_data| %>
-                <% range_style = pitch_range_bar_style(range_data) %>
+              <% ranges.each do |range| %>
                 <div class="vocal-range-row">
-                  <span class="vocal-range-part"><%= part_name %></span>
-                  <div class="vocal-range-track">
-                    <div class="vocal-range-bar" style="<%= range_style %>"></div>
-                  </div>
-                  <span class="vocal-range-notes"><%= format_part_range(range_data) %></span>
+                  <span class="vocal-range-part"><%= range[:part] %></span>
+                  <% if range[:style] %>
+                    <div class="vocal-range-track">
+                      <div class="vocal-range-bar" style="<%= range[:style] %>"></div>
+                    </div>
+                  <% end %>
+                  <span class="vocal-range-notes"><%= range[:notes] %></span>
                 </div>
               <% end %>
             </div>
