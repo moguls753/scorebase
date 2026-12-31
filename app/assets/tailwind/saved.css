@@ -100,15 +100,19 @@
 }
 
 .saved-work {
+  --cover-width: 52px;
+  --cover-gap: .875rem;
+  --row-bottom: .75rem;
+  position: relative;
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
-  gap: .875rem;
-  padding: 1.1rem 0 .75rem;
+  grid-template-columns: var(--cover-width) minmax(0, 1fr);
+  gap: var(--cover-gap);
+  padding: 1.1rem 0 var(--row-bottom);
   border-top: 1px solid var(--color-border);
 }
 
 .saved-work img, .saved-placeholder {
-  width: 52px;
+  width: var(--cover-width);
   height: 70px;
   object-fit: contain;
   background: var(--color-bg-card);
@@ -119,7 +123,21 @@
 .saved-edition { display: flex; align-items: center; gap: .25rem; }
 .saved-page .saved-edition a:not([hidden]) { flex: 1; justify-content: space-between; flex-wrap: wrap; }
 .saved-edition span { font-variant-numeric: tabular-nums; }
-.saved-remove { margin-left: auto; font-size: 1.4rem; color: #c9bdad; }
+/* The first edition owns the cover and heading. A second gets its own full-width row. */
+.saved-edition a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.saved-edition + .saved-edition { position: relative; }
+.saved-edition + .saved-edition a::after {
+  left: calc(-1 * (var(--cover-width) + var(--cover-gap)));
+  bottom: calc(-1 * var(--row-bottom));
+}
+
+.saved-edition a:hover strong { text-decoration: underline; }
+.saved-remove { position: relative; margin-left: auto; font-size: 1.4rem; color: #c9bdad; }
 .saved-preview { padding: 1rem; margin-bottom: 1rem; background: var(--color-bg-card); }
 .saved-search { margin-top: 1.5rem; }
 :is(.bookmark, .saved-nav, .saved-page :is(a, button, summary, input)):focus-visible {
