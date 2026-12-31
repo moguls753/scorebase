@@ -1,4 +1,5 @@
 <%# locals: (score:, instrument: nil, instrument_label: nil) %>
+<div class="bookmark-card">
 <%= link_to score_path(score), class: "mm-card overflow-hidden group flex flex-col", data: { turbo_frame: "_top", turbo_prefetch: false } do %>
   <%= render "scores/thumbnail", score: score %>
 
@@ -10,6 +11,13 @@
     <p class="text-xs sm:text-sm text-[var(--color-text-muted)] line-clamp-1 font-medium">
       <%= score.composer.presence || t('search.unknown_composer') %>
     </p>
+
+    <% if (format = saved_format(score)) %>
+      <span class="saved-format"><%= format %></span>
+      <% if (partner = @format_partners&.[](score.id)) %>
+        <small data-bookmarks-target="partner" data-id="<%= partner.id %>" hidden><%= t("saved.also", edition: saved_format(partner)) %></small>
+      <% end %>
+    <% end %>
 
     <% part_badge = instrument_part_badge(score, instrument, instrument_label) %>
     <% parts_count = @card_part_counts[score.id] %>
@@ -36,3 +44,5 @@
     <% end %>
   </div>
 <% end %>
+<%= render "saved_scores/button", score: score, compact: true %>
+</div>

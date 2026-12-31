@@ -29,6 +29,7 @@ class ScoresController < ApplicationController
     raise ActionController::RoutingError, "Page out of range" if params[:page].to_i > 1 && @scores.empty?
 
     @card_part_counts = Score.card_part_counts(@scores)
+    @format_partners = Stretta::FormatPartner.alternatives(@scores)
   end
 
   def show

@@ -11,14 +11,33 @@ module Stretta
       private :order_pricing
 
       def for(score)
-        format = format_for(score)
-        return unless format && score.available_for_sale? && !score.deleted? && !score.duplicate_of_id
+        format = eligible_format(score)
+        return unless format
 
-        other = format == "print" ? "download" : "print"
-        Result.new(format, other, alternative(score, other))
+        Result.new(format, other_format(format), alternatives([score])[score.id])
       end
 
-      private
+      # Resolve the page together, but check ambiguity against the entire catalogue.
+      def alternatives(scores)
+        candidates = scores.filter_map do |score|
+          format = eligible_format(score)
+          next unless format
+
+          product = candidate_product(score)
+          next unless product
+
+          type = FORMATS.key(other_format(format))
+          [score, product, Grouping.key(product.merge(product_type: type))]
+        end
+        return {} if candidates.empty?
+
+        keys = candidates.flat_map { |score, _, other| [score.group_key, other] }.compact.uniq
+        groups = group_members(keys).group_by(&:group_key)
+        candidates.to_h do |score, product, other|
+          rows = groups.fetch(score.group_key, []) + groups.fetch(other, [])
+          [score.id, alternative(score, product, rows)]
+        end.compact
+      end
 
       def format_for(score)
         return unless score.stretta? && score.stretta_metadata.is_a?(Hash)
@@ -26,22 +45,36 @@ module Stretta
         FORMATS[score.stretta_metadata["product_type"]]
       end
 
-      def alternative(score, other)
+      private
+
+      def other_format(format)
+        format == "print" ? "download" : "print"
+      end
+
+      def eligible_format(score)
+        format_for(score) if score.available_for_sale? && !score.deleted? && !score.duplicate_of_id
+      end
+
+      def candidate_product(score)
         return unless score.group_key&.start_with?(Grouping::PREFIX)
 
         edition = score.stretta_metadata.values_at(*EDITION_FIELDS)
         return unless edition.all? { |value| value.is_a?(String) && value.present? }
         return unless score.stretta_metadata["order_no"].match?(/\d/) && valid_target?(score)
 
-        product = grouped_product(score)
-        return unless product
+        grouped_product(score)
+      end
 
-        other_key = Grouping.key(product.merge(product_type: FORMATS.key(other)))
-        # Probe both keys together. Without statistics SQLite can otherwise scan the entire source.
-        members = Score.where(group_key: [score.group_key, other_key]).select(:id)
-        rows = Score.active.not_duplicate.where(source: "stretta", available_for_sale: true, id: members)
+      def group_members(keys)
+        # Without statistics SQLite can otherwise scan the entire source.
+        members = Score.where(group_key: keys).select(:id)
+        Score.active.not_duplicate.where(source: "stretta", available_for_sale: true, id: members)
                     .select(:id, :source, :external_id, :partner_slug, :title, :brand, :group_key, :stretta_metadata,
                             :price_eur, :available_for_sale, :deleted_at, :duplicate_of_id)
+      end
+
+      def alternative(score, product, rows)
+        edition = score.stretta_metadata.values_at(*EDITION_FIELDS)
         matches = rows.select do |row|
           format_for(row) && row.stretta_metadata.values_at(*EDITION_FIELDS) == edition
         end

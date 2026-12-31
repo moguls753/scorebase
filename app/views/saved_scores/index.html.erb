@@ -1,0 +1,52 @@
+<% content_for :title, "#{t("saved.title")} | ScoreBase" %>
+<% content_for :robots, "noindex,nofollow" %>
+<% content_for :head do %>
+  <meta name="turbo-cache-control" content="no-cache">
+<% end %>
+
+<section class="saved-page" data-controller="saved"
+         data-action="hashchange@window->saved#fragment storage@window->saved#refresh pageshow@window->saved#refresh"
+         data-saved-url-value="<%= saved_editions_path %>"
+         data-saved-copied-value="<%= t("saved.copied") %>"
+         data-saved-duplicate-value="<%= t("saved.duplicate") %>"
+         data-saved-long-value="<%= t("saved.long") %>"
+         data-saved-error-value="<%= t("saved.error") %>"
+         data-saved-invalid-value="<%= t("saved.invalid") %>"
+         data-saved-load-error-value="<%= t("saved.load_error") %>">
+  <header>
+    <h2><%= t("saved.title") %> <span data-bookmarks-target="count"></span></h2>
+    <details data-saved-target="menu">
+      <summary><%= t("saved.transfer") %></summary>
+      <p><%= t("saved.explain") %></p>
+      <div data-saved-target="export" hidden>
+        <p><%= t("saved.copy_hint") %></p>
+        <input type="text" hidden readonly data-saved-target="link" aria-label="<%= t("saved.link") %>">
+        <button type="button" data-action="saved#copy" data-saved-target="copyButton"><%= t("saved.copy") %></button>
+        <button type="button" data-action="saved#qr" data-saved-target="qrButton"><%= t("saved.qr") %></button>
+        <a data-saved-target="download" download="ScoreBase.txt"><%= t("saved.download") %></a>
+        <div data-saved-target="code"></div>
+      </div>
+      <label class="saved-open"><%= t("saved.open") %>
+        <input type="file" class="sr-only" accept=".txt,text/plain" data-action="change->saved#file">
+      </label>
+    </details>
+  </header>
+  <noscript><%= t("saved.javascript") %></noscript>
+  <p role="status" data-saved-target="message"></p>
+  <button type="button" hidden data-saved-target="retry" data-action="saved#refresh"><%= t("saved.retry") %></button>
+  <section class="saved-preview" data-saved-target="preview" hidden>
+    <h3 tabindex="-1" data-saved-target="heading"><%= t("saved.preview") %></h3>
+    <p data-saved-target="limit" hidden><%= t("saved.limit") %> <span></span></p>
+    <p><%= t("saved.merge_hint") %></p>
+    <div data-saved-target="incoming"></div>
+    <button type="button" data-action="saved#merge"><%= t("saved.add") %></button>
+    <button type="button" data-action="saved#cancel"><%= t("saved.cancel") %></button>
+  </section>
+  <div data-saved-target="undo" hidden>
+    <%= t("saved.removed") %>
+    <button type="button" data-action="saved#restore"><%= t("saved.undo") %></button>
+  </div>
+  <div data-saved-target="items"></div>
+  <p data-saved-target="empty" hidden><%= t("saved.empty") %></p>
+  <%= link_to t("saved.search"), root_path, class: "saved-search" %>
+</section>
