@@ -40,7 +40,11 @@ RSpec.describe "Saved scores", type: :request do
     expect(page.css(".saved-edition a").first.text.squish).to include("Digitale Ausgabe 7,25 €")
     expect(page.css(".saved-edition a").last.text.squish).to include("Druckausgabe 13,50 €")
     expect(page.css(".saved-edition a").map { |link| link["href"] }).to eq([ digital, free, printed ].map { |s| score_path(s, locale: :de) })
-    expect(page.at_css("img")["alt"]).to eq("")
+    link = page.at_css("a[href='#{score_path(free, locale: :de)}']")
+    expect(link.at_css("img")["alt"]).to eq("")
+    expect(link.at_css("h3").text).to eq(free.title)
+    expect(link.at_css("p").text).to include(free.composer)
+    expect(page.css("a button")).to be_empty
     expect(Score.where(id: ids).sum(:views)).to eq(0)
   end
 

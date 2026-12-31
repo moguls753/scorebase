@@ -130,6 +130,8 @@ export default class extends Controller {
           const first = pairs.get(pair)
           const image = work.querySelector("img")
           if (image) first.querySelector(".saved-placeholder")?.replaceWith(image)
+          // Keep the title in the second link's name without a duplicate heading.
+          work.querySelector("h3").setAttribute("role", "none")
           first.querySelector(".saved-edition").after(work.querySelector(".saved-edition"))
         } else {
           if (pair) pairs.set(pair, work)

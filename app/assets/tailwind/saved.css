@@ -1,4 +1,4 @@
-.saved-nav, .bookmark:not([hidden]), .saved-page :is(button, summary, a):not([hidden]) {
+.saved-nav, .bookmark:not([hidden]), .saved-page :is(button, summary, a:not(.saved-link)):not([hidden]) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -44,7 +44,11 @@
 }
 
 .bookmark--detail { padding: .5rem; }
-.bookmark:hover, .saved-nav:hover, .saved-page :is(button, summary, a):hover { background: var(--color-bg-hover); }
+@media (hover: hover) {
+  .bookmark:hover, .saved-nav:hover, .saved-page :is(button, summary, a):hover { background: var(--color-bg-hover); }
+}
+
+.saved-page :is(button, summary, a):active { background: var(--color-bg-hover); }
 .bookmark[aria-pressed="true"] { border-color: var(--color-accent); color: #ffb57d; }
 .bookmark[aria-pressed="true"] svg { fill: currentColor; }
 .bookmark[aria-pressed="true"] .bookmark-off, .bookmark[aria-pressed="false"] .bookmark-on { display: none; }
@@ -101,17 +105,23 @@
 
 .saved-work {
   --cover-width: 52px;
-  --cover-gap: .875rem;
-  --row-bottom: .75rem;
-  position: relative;
-  display: grid;
-  grid-template-columns: var(--cover-width) minmax(0, 1fr);
-  gap: var(--cover-gap);
-  padding: 1.1rem 0 var(--row-bottom);
   border-top: 1px solid var(--color-border);
 }
 
-.saved-work img, .saved-placeholder {
+.saved-edition { --row-bottom: 0px; position: relative; }
+.saved-edition:last-child { --row-bottom: .75rem; }
+.saved-edition:first-child > :first-child { padding-top: 1.1rem; }
+.saved-edition > :first-child { padding-bottom: var(--row-bottom); }
+
+.saved-link {
+  display: grid;
+  grid-template-columns: var(--cover-width) minmax(0, 1fr);
+  column-gap: .875rem;
+  -webkit-tap-highlight-color: rgb(255 188 131 / 12%);
+}
+
+.saved-link img, .saved-placeholder {
+  grid-row: 1 / 3;
   width: var(--cover-width);
   height: 70px;
   object-fit: contain;
@@ -119,25 +129,34 @@
 }
 
 .saved-placeholder { display: grid; place-items: center; font-size: 1.75rem; }
-.saved-work p { font-size: .9rem; margin: .25rem 0; }
-.saved-edition { display: flex; align-items: center; gap: .25rem; }
-.saved-page .saved-edition a:not([hidden]) { flex: 1; justify-content: space-between; flex-wrap: wrap; }
-.saved-edition span { font-variant-numeric: tabular-nums; }
-/* The first edition owns the cover and heading. A second gets its own full-width row. */
-.saved-edition a::after {
-  content: "";
+.saved-heading p { font-size: .9rem; margin: .25rem 0; }
+
+/* Paired editions share the visible heading, but both links need a name. */
+.saved-edition + .saved-edition :is(img, .saved-placeholder) { display: none; }
+.saved-edition + .saved-edition .saved-heading { @apply sr-only; }
+
+.saved-format-line {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  gap: .45rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.saved-edition > .saved-format-line { box-sizing: content-box; }
+.saved-edition:has(.saved-remove) .saved-format-line { padding-right: 48px; }
+.saved-remove {
   position: absolute;
-  inset: 0;
+  right: 0;
+  bottom: var(--row-bottom);
+  font-size: 1.4rem;
+  color: #c9bdad;
 }
 
-.saved-edition + .saved-edition { position: relative; }
-.saved-edition + .saved-edition a::after {
-  left: calc(-1 * (var(--cover-width) + var(--cover-gap)));
-  bottom: calc(-1 * var(--row-bottom));
-}
-
-.saved-edition a:hover strong { text-decoration: underline; }
-.saved-remove { position: relative; margin-left: auto; font-size: 1.4rem; color: #c9bdad; }
 .saved-preview { padding: 1rem; margin-bottom: 1rem; background: var(--color-bg-card); }
 .saved-search { margin-top: 1.5rem; }
 :is(.bookmark, .saved-nav, .saved-page :is(a, button, summary, input)):focus-visible {
