@@ -1,0 +1,11 @@
+<%# locals: (score:, compact: false) %>
+<% label = saved_format(score) %>
+<button type="button" class="bookmark <%= compact ? "bookmark--card" : "bookmark--detail" %>"
+        data-bookmarks-target="button" data-action="bookmarks#toggle" data-id="<%= score.id %>"
+        aria-label="<%= [t('saved.save'), score.title, label].compact.join(': ') %>" aria-pressed="false" hidden>
+  <%= render "saved_scores/icon" %>
+  <% unless compact %>
+    <span class="bookmark-off"><%= label ? t("saved.save_format", edition: label) : t("saved.save") %></span>
+    <span class="bookmark-on"><%= t("saved.saved") %></span>
+  <% end %>
+</button>

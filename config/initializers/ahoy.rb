@@ -105,7 +105,7 @@ Ahoy.mask_ips = true
 # behavior, and dominate the dashboard with bulk-harvest noise).
 # Bot detection (device_detector) is handled separately inside Ahoy::Tracker.
 Ahoy.exclude_method = lambda do |_controller, request|
-  request.path.start_with?("/admin", "/jobs") ||
+  request.path.start_with?("/admin", "/jobs") || request.path.match?(%r{\A/(?:de/)?saved(?:/|\z)}) ||
     request.path.match?(%r{\A/(?:de/)?scores/\d+/file(?:/|\z)}) ||
     RequestTraffic.prefetch?(request.env) || RequestTraffic.explicit_automation?(request.user_agent)
 end

@@ -48,6 +48,9 @@ Rails.application.routes.draw do
     }, status: 301
 
     # Scores
+    get "saved", to: "saved_scores#index", as: :saved_scores
+    post "saved/editions", to: "saved_scores#editions", as: :saved_editions
+
     resources :scores, only: [:index, :show] do
       member do
         get "file/:file_type", to: "scores#serve_file", as: "file"

@@ -69,9 +69,12 @@
     <%= javascript_import_module_tag "analytics" %>
   </head>
 
-  <body class="min-h-screen flex flex-col" data-controller="mobile-menu"
+  <body class="min-h-screen flex flex-col" data-controller="mobile-menu bookmarks"
+        data-bookmarks-hint-value="<%= t('saved.hint') %>"
+        data-bookmarks-error-value="<%= t('saved.error') %>"
         <%= "data-public-page" if response.successful? && Ahoy::EventProperties.public_page?(request.path) %>
-        data-action="turbo:before-cache@document->mobile-menu#close pagehide@window->mobile-menu#close resize@window->mobile-menu#closeIfDesktop">
+        data-action="saved:changed@window->bookmarks#refresh storage@window->bookmarks#refresh pageshow@window->bookmarks#refresh turbo:before-cache@document->bookmarks#clear turbo:before-cache@document->mobile-menu#close pagehide@window->mobile-menu#close resize@window->mobile-menu#closeIfDesktop">
+    <div class="saved-notice" role="status" data-bookmarks-target="notice"></div>
     <!-- Header -->
     <header class="sticky top-0 z-30 bg-[var(--color-bg-elevated)] border-b border-[var(--color-border)]">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-5">
@@ -85,6 +88,12 @@
             <% end %>
           </div>
 
+          <%= link_to saved_scores_path, class: "saved-nav", data: { turbo_prefetch: false },
+                aria: { label: t("saved.title") } do %>
+            <%= render "saved_scores/icon" %>
+            <span class="hidden sm:inline"><%= t("saved.title") %></span>
+            <span data-bookmarks-target="count"></span>
+          <% end %>
           <!-- Desktop Navigation -->
           <nav class="hidden sm:flex items-center gap-2">
             <%= link_to pro_landing_path, class: "nav-pro-btn" do %>

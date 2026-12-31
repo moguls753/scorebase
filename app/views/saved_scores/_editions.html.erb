@@ -1,0 +1,34 @@
+<% @ids.each do |id| %>
+  <% score = @scores[id] %>
+  <% partner = @partners[id] %>
+  <% label = score ? saved_label(score) : t("saved.unavailable") %>
+  <% name = [score&.display_title, score && saved_part(score), label].compact_blank.join(", ") %>
+  <article class="saved-work" data-pair="<%= [id, partner.id].min if partner %>">
+    <% if score&.has_thumbnail? %>
+      <%= image_tag score.thumbnail(width: 128), alt: "", loading: "lazy", width: 52, height: 70 %>
+    <% else %>
+      <span class="saved-placeholder" aria-hidden="true">♪</span>
+    <% end %>
+    <div>
+      <% if score %>
+        <h3><%= score.display_title %></h3>
+        <p><%= saved_description(score) %></p>
+      <% end %>
+      <div class="saved-edition">
+        <% if score %>
+          <%= link_to score_path(score), data: { turbo_prefetch: false } do %>
+            <span class="sr-only"><%= [score.display_title, saved_part(score)].compact_blank.join(", ") %></span>
+            <strong><%= label %></strong>
+            <span><%= saved_price(score) %></span>
+          <% end %>
+        <% else %>
+          <strong><%= label %></strong>
+        <% end %>
+        <% unless @preview %>
+          <button type="button" class="saved-remove" data-action="saved#remove" data-id="<%= id %>"
+                  aria-label="<%= t("saved.remove", name: name) %>">×</button>
+        <% end %>
+      </div>
+    </div>
+  </article>
+<% end %>
