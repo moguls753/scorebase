@@ -2,7 +2,7 @@ import { Controller } from "@hotwired/stimulus"
 import { parseSnapshot, readSaved, snapshot, writeSaved } from "saved_scores"
 
 export default class extends Controller {
-  static targets = ["items", "empty", "undo", "message", "menu", "export", "link", "download",
+  static targets = ["items", "empty", "undo", "message", "menu", "export", "file", "link", "download",
     "qrButton", "copyButton", "code", "preview", "incoming", "heading", "limit", "retry"]
   static values = { url: String, error: String, invalid: String, loadError: String,
     copied: String, duplicate: String, long: String }
@@ -33,8 +33,22 @@ export default class extends Controller {
     this.preview(text)
   }
 
+  importList() {
+    this.fileTarget.click()
+  }
+
+  toggleMenu() {
+    this.exportTarget.hidden = !this.exportTarget.hidden
+    this.menuTarget.ariaExpanded = String(!this.exportTarget.hidden)
+  }
+
+  closeMenu() {
+    this.exportTarget.hidden = true
+    this.menuTarget.ariaExpanded = "false"
+  }
+
   preview(text) {
-    this.menuTarget.open = false
+    this.closeMenu()
     try {
       this.pending = parseSnapshot(text)
     } catch {
@@ -65,7 +79,7 @@ export default class extends Controller {
     const { signal } = this.request
     this.messageTarget.textContent = ""
     this.retryTarget.hidden = true
-    this.previewTarget.hidden = this.emptyTarget.hidden = this.exportTarget.hidden = true
+    this.previewTarget.hidden = this.emptyTarget.hidden = true
     this.undoTarget.hidden = !this.removed
     this.itemsTarget.replaceChildren()
     this.incomingTarget.replaceChildren()
@@ -74,11 +88,15 @@ export default class extends Controller {
     try {
       ids = readSaved()
     } catch {
+      this.menuTarget.hidden = true
+      this.closeMenu()
       this.messageTarget.textContent = this.errorValue
       return
     }
     this.emptyTarget.hidden = ids.length > 0 || this.pending.length > 0
+    this.menuTarget.hidden = !ids.length
     if (ids.length) this.prepareTransfer(ids)
+    else this.closeMenu()
     const existing = new Set(ids)
     const additions = this.pending.filter(id => !existing.has(id))
     if (this.pending.length && !additions.length) {
@@ -88,6 +106,7 @@ export default class extends Controller {
     }
     const failed = () => {
       if (signal.aborted) return
+      if (!ids.length) this.emptyTarget.hidden = false
       this.retryTarget.hidden = false
       this.messageTarget.textContent = this.loadErrorValue
     }
@@ -186,7 +205,6 @@ export default class extends Controller {
   prepareTransfer(ids) {
     const text = snapshot(ids)
     const link = location.origin + location.pathname + "#" + text
-    this.exportTarget.hidden = false
     this.codeTarget.replaceChildren()
     this.downloadTarget.href = "data:text/plain;charset=utf-8," + text
     this.linkTarget.value = link

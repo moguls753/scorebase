@@ -2,7 +2,7 @@ const { test } = require("node:test")
 const { registerHooks } = require("node:module")
 const { pathToFileURL } = require("node:url")
 const assert = require("node:assert/strict")
-const { parseSnapshot, snapshot } = require("../../app/javascript/saved_scores.js")
+const { parseSnapshot, snapshot, writeSaved } = require("../../app/javascript/saved_scores.js")
 
 test("a snapshot preserves edition IDs and order, not personal data or labels", () => {
   const ids = [42, 17, Number.MAX_SAFE_INTEGER]
@@ -41,6 +41,31 @@ async function listController(t) {
   return list
 }
 
+test("list management closes when the last score disappears and stays closed on restore", async t => {
+  const list = await listController(t)
+  list.load = async () => {}
+  list.pending = []
+  list.exportTarget.hidden = true
+  await list.refresh()
+  assert.equal(list.menuTarget.hidden, false)
+  list.toggleMenu()
+  assert.equal(list.menuTarget.ariaExpanded, "true")
+  assert.equal(list.exportTarget.hidden, false)
+
+  writeSaved([])
+  await list.refresh()
+  assert.equal(list.menuTarget.hidden, true)
+  assert.equal(list.emptyTarget.hidden, false)
+  assert.equal(list.exportTarget.hidden, true)
+  assert.equal(list.menuTarget.ariaExpanded, "false")
+
+  writeSaved([12])
+  await list.refresh()
+  assert.equal(list.emptyTarget.hidden, true)
+  assert.equal(list.menuTarget.hidden, false)
+  assert.equal(list.exportTarget.hidden, true)
+})
+
 test("an identical copy is already saved, not invalid", async t => {
   const list = await listController(t)
   list.load = async () => {}
@@ -54,6 +79,20 @@ test("an identical copy is already saved, not invalid", async t => {
   assert.equal(localStorage.getItem(), "v1.12")
 })
 
+test("a failed preview on an empty list allows retry or importing another file", async t => {
+  const list = await listController(t)
+  writeSaved([])
+  list.pending = [42]
+  list.load = async (ids, target) => {
+    if (target === list.incomingTarget) throw new Error("offline")
+  }
+  await list.refresh()
+  assert.equal(list.retryTarget.hidden, false)
+  assert.equal(list.emptyTarget.hidden, false)
+  assert.equal(list.previewTarget.hidden, true)
+  assert.deepEqual(list.pending, [42])
+})
+
 test("preview failure leaves the existing list visible and a retry available", async t => {
   const list = await listController(t)
   list.pending = Array.from({ length: 420 }, (_, i) => 100 + i)
@@ -65,6 +104,7 @@ test("preview failure leaves the existing list visible and a retry available", a
   await list.refresh()
   assert.deepEqual(calls[0], [12])
   assert.deepEqual(calls[1], list.pending.slice(0, 100))
+  assert.equal(list.emptyTarget.hidden, true)
   assert.equal(list.retryTarget.hidden, false)
   assert.equal(list.previewTarget.hidden, true)
   assert.equal(localStorage.getItem(), "v1.12")

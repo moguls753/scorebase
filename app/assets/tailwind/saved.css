@@ -1,4 +1,4 @@
-.bookmark:not([hidden]), .saved-page :is(button, summary, a:not(.saved-link)):not([hidden]) {
+.bookmark:not([hidden]), .saved-page :where(button, a:not(.saved-link)):not([hidden]) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -10,7 +10,7 @@
 }
 
 .saved-page h2 span,
-.saved-format, .saved-edition strong, .saved-page summary, .saved-search {
+.saved-format, .saved-edition strong {
   color: #ffb57d;
 }
 
@@ -40,10 +40,10 @@
 
 .bookmark--detail { padding: .5rem; }
 @media (hover: hover) {
-  .bookmark:hover, .saved-page :is(button, summary, a):hover { background: var(--color-bg-hover); }
+  .bookmark:hover, .saved-page :is(button, a):not(.mm-button):hover { background: var(--color-bg-hover); }
 }
 
-.saved-page :is(button, summary, a):active { background: var(--color-bg-hover); }
+.saved-page :is(button, a):not(.mm-button):active { background: var(--color-bg-hover); }
 .bookmark[aria-pressed="true"] { border-color: var(--color-accent); color: #ffb57d; }
 .bookmark[aria-pressed="true"] svg { fill: currentColor; }
 .bookmark[aria-pressed="true"] .bookmark-off, .bookmark[aria-pressed="false"] .bookmark-on { display: none; }
@@ -64,6 +64,9 @@
   pointer-events: none;
 }
 
+/* Keep the header in place when opening the transfer controls adds a scrollbar. */
+html:has(.saved-page) { overflow-y: scroll; }
+
 .saved-page {
   max-width: 48rem;
   margin: 0 auto;
@@ -83,15 +86,23 @@
 .saved-page h2 { font-size: clamp(1.65rem, 5vw, 2.25rem); font-weight: 800; letter-spacing: -.03em; }
 .saved-page h3 { font-weight: 700; font-size: 1.125rem; line-height: 1.25; }
 .saved-page p { color: #c9bdad; line-height: 1.45; }
-.saved-page details[open] { width: 100%; }
-.saved-page summary::after { content: "+"; }
-.saved-page details[open] summary::after { content: "−"; }
-.saved-page details p, .saved-page [role="status"]:not(:empty) { margin: .5rem 0 1rem; }
+.saved-page [aria-expanded="true"] svg { transform: rotate(180deg); }
+.saved-page [role="status"]:not(:empty), #saved-transfer p { margin: .5rem 0 1rem; }
 .saved-page input[readonly] { width: 100%; padding: .5rem; background: var(--color-bg-deep); }
-.saved-open { position: relative; display: inline-block; cursor: pointer; padding: .8rem 0; color: #ffb57d; text-decoration: underline; }
-.saved-open:focus-within { outline: 2px solid #ffbc83; }
-.saved-page details svg { width: min(100%, 16rem); background: white; padding: 1rem; }
-.saved-page :is(button:not(.saved-remove), details a) {
+.saved-page [data-saved-target="code"] svg { width: min(100%, 16rem); background: white; padding: 1rem; }
+.saved-actions { display: flex; flex-wrap: wrap; gap: .875rem; margin: 1.25rem 0; }
+.saved-page .mm-button { padding: .625rem 1rem; }
+@media (max-width: 32rem) {
+  .saved-actions .mm-button { flex: 1 0 auto; }
+}
+.saved-page .mm-button-primary {
+  background: #f08435;
+  border-color: #f08435;
+  color: var(--color-bg-deep);
+}
+.saved-page .mm-button-primary:hover { background: #ffb57d; border-color: #ffb57d; }
+.saved-page .saved-note { font-size: .9rem; }
+.saved-page button:not(.saved-remove, .mm-button) {
   padding: .5rem .75rem;
   border: 1px solid #806c58;
   border-radius: var(--radius-md);
@@ -154,7 +165,8 @@
 
 .saved-preview { padding: 1rem; margin-bottom: 1rem; background: var(--color-bg-card); }
 .saved-search { margin-top: 1.5rem; }
-:is(.bookmark, .saved-nav, .saved-page :is(a, button, summary, input)):focus-visible {
+[data-saved-target="empty"]:not([hidden]) + .saved-search { display: none; }
+:is(.bookmark, .saved-nav, .saved-page :is(a, button, input)):focus-visible {
   outline: 3px solid #ffbc83;
   outline-offset: 2px;
 }

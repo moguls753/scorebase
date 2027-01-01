@@ -15,22 +15,27 @@
          data-saved-load-error-value="<%= t("saved.load_error") %>">
   <header>
     <h2><%= t("saved.title") %> <span data-bookmarks-target="count"></span></h2>
-    <details data-saved-target="menu">
-      <summary><%= t("saved.transfer") %></summary>
-      <p><%= t("saved.explain") %></p>
-      <div data-saved-target="export" hidden>
-        <p><%= t("saved.copy_hint") %></p>
-        <input type="text" hidden readonly data-saved-target="link" aria-label="<%= t("saved.link") %>">
-        <button type="button" data-action="saved#copy" data-saved-target="copyButton"><%= t("saved.copy") %></button>
-        <button type="button" data-action="saved#qr" data-saved-target="qrButton"><%= t("saved.qr") %></button>
-        <a data-saved-target="download" download="ScoreBase.txt"><%= t("saved.download") %></a>
-        <div data-saved-target="code"></div>
-      </div>
-      <label class="saved-open"><%= t("saved.open") %>
-        <input type="file" class="sr-only" accept=".txt,text/plain" data-action="change->saved#file">
-      </label>
-    </details>
+    <button type="button" class="mm-button mm-button-secondary" hidden data-saved-target="menu"
+            aria-expanded="false" aria-controls="saved-transfer" data-action="saved#toggleMenu">
+      <%= t("saved.manage") %>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="m3 6 5 5 5-5"/>
+      </svg>
+    </button>
   </header>
+  <input type="file" hidden accept=".txt,text/plain" data-saved-target="file" data-action="change->saved#file">
+  <div id="saved-transfer" data-saved-target="export" hidden>
+    <p><%= t("saved.explain") %></p>
+    <p><%= t("saved.copy_hint") %></p>
+    <input type="text" hidden readonly data-saved-target="link" aria-label="<%= t("saved.link") %>">
+    <div class="saved-actions">
+      <button class="mm-button mm-button-secondary" type="button" data-action="saved#copy" data-saved-target="copyButton"><%= t("saved.copy") %></button>
+      <button class="mm-button mm-button-secondary" type="button" data-action="saved#qr" data-saved-target="qrButton"><%= t("saved.qr") %></button>
+      <a class="mm-button mm-button-secondary inline-flex" data-saved-target="download" download="ScoreBase.txt"><%= t("saved.download") %></a>
+      <button class="mm-button mm-button-secondary" type="button" data-action="saved#importList"><%= t("saved.import") %></button>
+    </div>
+    <div data-saved-target="code"></div>
+  </div>
   <noscript><%= t("saved.javascript") %></noscript>
   <p role="status" data-saved-target="message"></p>
   <button type="button" hidden data-saved-target="retry" data-action="saved#refresh"><%= t("saved.retry") %></button>
@@ -47,6 +52,18 @@
     <button type="button" data-action="saved#restore"><%= t("saved.undo") %></button>
   </div>
   <div data-saved-target="items"></div>
-  <p data-saved-target="empty" hidden><%= t("saved.empty") %></p>
-  <%= link_to t("saved.search"), root_path, class: "saved-search" %>
+  <div data-saved-target="empty" hidden>
+    <p><%= t("saved.empty") %></p>
+    <div class="saved-actions">
+      <%= link_to root_path, class: "mm-button mm-button-primary inline-flex" do %>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+          <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+        </svg>
+        <%= t("saved.search") %>
+      <% end %>
+      <button class="mm-button mm-button-secondary" type="button" data-action="saved#importList"><%= t("saved.import") %></button>
+    </div>
+    <p class="saved-note"><%= t("saved.explain") %></p>
+  </div>
+  <%= link_to t("saved.search"), root_path, class: "saved-search mm-button mm-button-secondary inline-flex" %>
 </section>
