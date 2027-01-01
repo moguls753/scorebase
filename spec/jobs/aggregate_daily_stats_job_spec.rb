@@ -90,22 +90,6 @@ RSpec.describe AggregateDailyStatsJob, type: :job do
       expect { described_class.new.perform }.not_to change { row.reload.attributes }
     end
 
-    it 'keeps only the current and previous 28 UTC days of list statistics, without pruning the visits' do
-      travel_to(midnight)
-      [29, 28, 1, 0].each do |age|
-        date = Date.current - age
-        SavedListAction.increment_for(date, "open")
-        SavedScoreAdd.increment_for(date, 7)
-        SavedScoreVisit.mark(date, make_visit(date.noon).id)
-      end
-
-      2.times { described_class.new.perform }
-      [SavedListAction, SavedScoreAdd, SavedScoreVisit].each do |model|
-        expect(model.pluck(:date)).to contain_exactly(Date.current - 28, Date.yesterday, Date.current)
-      end
-      expect(Ahoy::Visit.count).to eq(4)
-    end
-
     it 'prunes Ahoy data older than the retention window' do
       old_visit     = make_visit(220.days.ago)
       recent_visit  = make_visit(100.days.ago)

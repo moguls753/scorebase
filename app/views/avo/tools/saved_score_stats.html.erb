@@ -1,7 +1,6 @@
 <div class="flex flex-col gap-6">
   <p class="text-sm text-gray-600">
     <%= @stats.dates.begin %> – <%= @stats.dates.end %> UTC · Observed counts only. Coverage may be partial, especially at launch.
-    Only rows with at least <%= SavedScoreStats::MIN_COUNT %> visits or actions are shown. This does not guarantee anonymity.
   </p>
 
   <%= render Avo::PanelComponent.new(name: "Visits with a save") do |c| %>
@@ -9,7 +8,7 @@
       <div class="px-6 py-4">
         <p class="text-sm text-gray-500">
           Each existing, non-internal visit counts once per breakdown, by day of its first recorded save.
-          Visits can merge or split; these are not counts of people. Country where available. Up to 20 rows per breakdown.
+          Visits can merge or split; these are not counts of people. Country where available.
         </p>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mt-4">
           <% @stats.visit_groups.each do |dimension, counts| %>
@@ -25,7 +24,7 @@
       <div class="px-6 py-4 overflow-x-auto">
         <p class="text-sm text-gray-500">
           Includes actions without a visit. Repeat saves count again; these are not list sizes. No imports, exports or undo.
-          Opens include empty lists, not refreshes. Link activations do not confirm arrival. Sources and top 20 use the current active catalogue.
+          Opens include empty lists, not refreshes. Link activations do not confirm arrival. Sources and editions use the current active catalogue.
         </p>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-4">
           <% labels = { "add" => "Save", "remove" => "Remove", "open" => "Open own list", "follow" => "Activate edition link" } %>
@@ -35,12 +34,12 @@
         <table class="min-w-full text-sm mt-4">
           <thead>
             <tr class="border-b border-gray-200 text-left text-gray-600">
-              <th class="py-2">Top editions</th><th>Composer</th><th>Source</th><th>Instrument / category</th>
+              <th class="py-2">Saved editions</th><th>Composer</th><th>Source</th><th>Instrument / category</th>
               <th class="text-right">Catalogue price</th><th class="text-right">Saves</th>
             </tr>
           </thead>
           <tbody>
-            <% @stats.top_scores.each do |score| %>
+            <% @stats.editions.each do |score| %>
               <tr class="border-b border-gray-100">
                 <th class="py-2 text-left font-medium"><%= score.display_title.presence || "Untitled" %> · #<%= score.id %></th>
                 <td><%= score.composer %></td>
@@ -52,7 +51,7 @@
             <% end %>
           </tbody>
         </table>
-        <% if @stats.top_scores.empty? %><p class="py-2 text-gray-500">No editions to show.</p><% end %>
+        <% if @stats.editions.empty? %><p class="py-2 text-gray-500">No editions to show.</p><% end %>
       </div>
     <% end %>
   <% end %>

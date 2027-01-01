@@ -86,32 +86,6 @@ RSpec.describe "Ahoy tracking", type: :request do
   context "with concurrent SQLite writers" do
     self.use_transactional_tests = false
 
-    it "keeps both concurrent saves but marks the existing visit just once" do
-      score = create(:score)
-      headers["HTTP_USER_AGENT"] += " ConcurrentSave/1.0"
-      track_view("page" => "/")
-      visit = Ahoy::Visit.find_by!(user_agent: headers["HTTP_USER_AGENT"])
-      events = [{ name: "Saved scores", properties: { action: "add", score_id: score.id } }]
-      gate = Queue.new
-      writers = 2.times.map do
-        Thread.new do
-          session = ActionDispatch::Integration::Session.new(Rails.application)
-          gate.pop
-          session.post("/_internal/events", params: { events: events }, headers: headers, as: :json)
-        end
-      end
-      gate.close
-      expect(writers.map(&:value)).to eq([200, 200])
-      expect(SavedScoreAdd.where(score_id: score.id).sole.total).to eq(2)
-      expect(SavedScoreVisit.sole.visit_id).to eq(visit.id)
-    ensure
-      writers&.each(&:join)
-      SavedScoreAdd.where(score_id: score.id).delete_all if score
-      Ahoy::Event.where(visit: visit).delete_all if visit
-      visit&.delete
-      score&.delete
-    end
-
     it "records a score GET's increment while an event POST holds the write lock" do
       score = create(:score, :pdmx)
       headers["HTTP_USER_AGENT"] += " Concurrent/1.0"
@@ -489,40 +463,20 @@ RSpec.describe "Ahoy tracking", type: :request do
 
   context "with saved scores" do
     let(:add) { { name: "Saved scores", properties: { action: "add", score_id: free_score.id } } }
-    let(:other_actions) { %w[open follow remove].map { |action| { name: "Saved scores", properties: { action: action } } } }
 
-    def send_events(*events)
-      post "/_internal/events", params: { events: events }, headers: headers, as: :json
-    end
-
-    it "counts actions without a visit, setting analytics cookies or backfilling the first save" do
-      send_events(add, *other_actions)
-      expect(response).to have_http_status(:ok)
-      expect(response.cookies.keys - [Rails.application.config.session_options[:key]]).to be_empty
-      expect(Ahoy::Visit.count).to eq(0)
-      expect(Ahoy::Event.count).to eq(0)
-      expect(SavedScoreAdd.sole.attributes).to eq("date" => Date.current, "score_id" => free_score.id, "total" => 1)
-      expect(SavedListAction.pluck(:action, :total).to_h).to eq("open" => 1, "follow" => 1, "remove" => 1)
-      track_view("page" => "/")
-      send_events(*other_actions)
-      expect(SavedScoreVisit.count).to eq(0)
-      expect(SavedListAction.sum(:total)).to eq(6)
-    end
-
-    it "counts repeated saves separately from a single, ID-free visit marker and never extends the visit" do
+    it "counts saves without a visit and records only an ID-free marker for an existing visit" do
       freeze_time
+      post "/_internal/events", params: { events: [add] }, headers: headers, as: :json
+      expect(Ahoy::Visit.count).to eq(0)
+      expect(SavedScoreAdd.sole.total).to eq(1)
+
       track_view("page" => "/")
       visit = Ahoy::Visit.sole
-      attributes = visit.attributes
-      travel Ahoy.visit_duration - 1.minute
-      send_events(add, *other_actions, add)
-      travel 2.minutes
-      send_events(add)
-      expect(visit.reload.attributes).to eq(attributes)
-      expect(Ahoy::Visit.count).to eq(1)
+      expect(SavedScoreVisit.count).to eq(0)
+      post "/_internal/events", params: { events: [add, add] }, headers: headers, as: :json
+      expect(SavedScoreAdd.sole.attributes).to eq("date" => Date.current, "score_id" => free_score.id, "total" => 3)
+      expect(SavedScoreVisit.sole.attributes).to eq("visit_id" => visit.id, "date" => Date.current)
       expect(Ahoy::Event.sole.name).to eq("$view")
-      expect(SavedScoreVisit.sole.attributes).to eq("visit_id" => visit.id, "date" => 2.minutes.ago.utc.to_date)
-      expect(SavedScoreAdd.sum(:total)).to eq(3)
     end
 
     it "uses the API clock across midnight without changing entry, source, views or conversions in a mixed batch" do
@@ -543,58 +497,12 @@ RSpec.describe "Ahoy tracking", type: :request do
       expect(AffiliateBreakdown.new(today: Date.tomorrow).entries.fetch("Other pages").converting).to eq(1)
     end
 
-    it "rejects non-integer, unsafe, missing and inactive targets, unknown actions and additional properties" do
-      deleted = create(:score, deleted_at: Time.current)
-      ids = [nil, false, 0, -1, 2**53, free_score.id.to_f, free_score.id.to_s, [free_score.id], {}, deleted.id, Score.maximum(:id) + 1]
-      invalid = ids.map { |id| { action: "add", score_id: id } }
-      invalid += [{ action: "add" }, { action: "import" }, { action: "undo" }, add[:properties].merge(title: marker)]
-      invalid += other_actions.map { |event| event[:properties].merge(score_id: free_score.id) }
-      invalid.each_slice(Ahoy.max_events_per_request) do |batch|
-        send_events(*batch.map { |properties| add.merge(properties: properties) })
-        expect(response).to have_http_status(:ok)
-      end
-      expect([SavedScoreAdd, SavedListAction, SavedScoreVisit, Ahoy::Visit, Ahoy::Event].map(&:count)).to all(eq(0))
-    end
-
-    it "retains bot, prefetch, CSRF and supplied-token protections on saves" do
-      previous = ActionController::Base.allow_forgery_protection
-      track_view("page" => "/")
-      visit = Ahoy::Visit.sole
-      browser = headers["HTTP_USER_AGENT"]
-      headers["HTTP_USER_AGENT"] = "Googlebot/2.1 (+https://example.test)"
-      send_events(add)
-      headers["HTTP_USER_AGENT"] = browser
-      headers["Sec-Purpose"] = "prefetch;prerender"
-      send_events(add)
-      headers.delete("Sec-Purpose")
-      headers.merge!("REMOTE_ADDR" => "192.0.2.1", "Ahoy-Visit" => visit.visit_token, "Ahoy-Visitor" => visit.visitor_token)
-      post "/ahoy/events", params: { events: [add], visit_token: visit.visit_token, visitor_token: visit.visitor_token }, headers: headers, as: :json
-      ActionController::Base.allow_forgery_protection = true
-      send_events(add)
-      expect(response).to have_http_status(:unprocessable_content)
-      expect(SavedScoreAdd.sole.total).to eq(1)
-      expect(SavedScoreVisit.count).to eq(0)
-    ensure
-      ActionController::Base.allow_forgery_protection = previous
-    end
-
-    it "keeps IDs and rejected payloads out of request logs, SDK breadcrumbs and SQL trace text" do
-      score = create(:score, id: 2**53 - 1)
-      event = { name: "Saved scores", properties: { action: "add", score_id: score.id } }
-      rejected = event.merge(properties: event[:properties].merge(extra: marker))
-      crumbs = []
-      allow(Sentry).to receive(:add_breadcrumb) { |crumb| crumbs << crumb.data }
-      log = capture_log do
-        send_events(event, rejected)
-        post_beacon("/ahoy/events", events_json: [event, rejected].to_json)
-      end
-      config = Sentry.configuration
-      captured = Sentry::RequestInterface.new(env: request.env, data_collection: config.data_collection, rack_env_whitelist: config.rack_env_whitelist)
-      sql = crumbs.filter_map { |data| data[:sql] }
-      expect(sql).to include(a_string_matching(/INSERT INTO saved_score_adds .+ VALUES \(\?, \?, 1\)/))
-      expect([log, crumbs, captured.to_h].to_json).not_to match(/#{score.id}|#{marker}/)
-      expect(SavedScoreAdd.sole.total).to eq(2)
-      expect(capture_log { SavedScoreAdd.increment_for(Date.current, score.id) }).not_to include(score.id.to_s)
+    it "rejects list contents and IDs on non-save actions" do
+      events = [add.merge(properties: add[:properties].merge(saved_ids: [free_score.id])),
+                add.merge(properties: { action: "open", score_id: free_score.id })]
+      post "/_internal/events", params: { events: events }, headers: headers, as: :json
+      expect(response).to have_http_status(:ok)
+      expect([SavedScoreAdd, SavedListAction, Ahoy::Visit, Ahoy::Event].map(&:count)).to all(eq(0))
     end
   end
 

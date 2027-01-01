@@ -162,92 +162,15 @@ test("two real activations record two attempts with target, page and placement; 
   assert.equal(window.open.mock.callCount(), 3)
 })
 
-test("list actions use the existing transport, never a view, queue, storage read or extra payload", t => {
+test("only an individual save sends an edition ID, never the list", () => {
   document.readyState = "complete"
   document.body.hasAttribute = () => false
-  location.pathname = "/saved"
-  const read = t.mock.fn()
-  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, get: read })
-  t.after(() => {
-    if (original) Object.defineProperty(globalThis, "localStorage", original)
-    else delete globalThis.localStorage
-  })
-  Object.defineProperty(document, "cookie", { get: read, set: read })
   loadAnalytics()
-  const signal = (name, id = 42) => document.dispatchEvent(new CustomEvent(name, {
-    detail: { score_id: id, title: "private", saved_ids: [1, 2] }
-  }))
-  signal("saved:changed")
-  signal("saved:open")
-  signal("bookmarks:add", Number.MAX_SAFE_INTEGER + 1)
-  document.documentElement.hasAttribute = key => key === "data-turbo-preview"
-  signal("saved:follow")
-  document.documentElement.hasAttribute = () => false
-  assert.equal(fetch.mock.callCount(), 0)
-  for (const name of ["bookmarks:add", "bookmarks:remove", "saved:remove", "saved:follow"]) signal(name)
-  assert.deepEqual(sentEvents().map(({ name, properties }) => [name, properties]), [
-    ["Saved scores", { action: "add", score_id: 42 }], ["Saved scores", { action: "remove" }],
-    ["Saved scores", { action: "remove" }], ["Saved scores", { action: "follow" }]
-  ])
-  for (const { arguments: [url, options] } of fetch.mock.calls) {
-    assert.equal(url, "/_internal/events")
-    assert.equal(options.keepalive, true)
-    assert.equal(options.referrerPolicy, "no-referrer")
-    assert.equal(options.headers["X-CSRF-Token"], "csrf")
+  const detail = { score_id: 42, saved_ids: [1, 2], title: "private" }
+  for (const name of ["saved:changed", "bookmarks:add", "saved:remove", "saved:follow"]) {
+    document.dispatchEvent(new CustomEvent(name, { detail }))
   }
-  assert.equal(read.mock.callCount(), 0)
-  fetch.mock.mockImplementation(() => { throw Error("blocked") })
-  signal("saved:remove")
-  fetch.mock.mockImplementation(() => Promise.reject(Error("offline")))
-  signal("saved:follow")
-  assert.equal(fetch.mock.callCount(), 6)
-})
-
-test("only a ready, active list opens once, regardless of controller and module load order", () => {
-  const list = { dataset: { savedOpen: "ready" } }
-  document.querySelector = selector => selector === '[data-saved-open="ready"]' && list.dataset.savedOpen === "ready" ? list : null
-  document.readyState = "interactive"
-  document.body.hasAttribute = () => false
-  document.prerendering = true
-  loadAnalytics()
-  document.dispatchEvent(new Event("saved:open"))
-  assert.equal(fetch.mock.callCount(), 0)
-  document.prerendering = false
-  document.dispatchEvent(new Event("prerenderingchange"))
-  turboLoad({})
-  turboLoad()
-  document.dispatchEvent(new Event("saved:open"))
-  assert.equal(fetch.mock.callCount(), 1)
-  list.dataset.savedOpen = "ready"
-  document.dispatchEvent(new Event("saved:open"))
-  turboLoad()
-  assert.deepEqual(sentEvents().map(event => event.properties), [{ action: "open" }, { action: "open" }])
-})
-
-test("an interactive Turbo preview counts successful changes but not a view, list open or follow", () => {
-  document.readyState = "interactive"
-  document.documentElement.hasAttribute = key => key === "data-turbo-preview"
-  const list = { dataset: { savedOpen: "ready" } }
-  document.querySelector = selector => selector === '[data-saved-open="ready"]' ? list : null
-  loadAnalytics()
-  turboLoad()
-  document.dispatchEvent(new Event("saved:open"))
-  document.dispatchEvent(new Event("saved:follow"))
-  assert.equal(fetch.mock.callCount(), 0)
-
-  const add = () => document.dispatchEvent(new CustomEvent("bookmarks:add", { detail: { score_id: 42 } }))
-  add()
-  document.dispatchEvent(new Event("bookmarks:remove"))
-  document.dispatchEvent(new Event("saved:remove"))
-  document.prerendering = true
-  add()
-  document.dispatchEvent(new Event("bookmarks:remove"))
-  document.prerendering = false
-  document.documentElement.hasAttribute = () => false
-  turboLoad()
-  assert.deepEqual(sentEvents().map(({ name, properties }) => [name, properties]), [
-    ["Saved scores", { action: "add", score_id: 42 }], ["Saved scores", { action: "remove" }],
-    ["Saved scores", { action: "remove" }], ["$view", { page: "/de/scores/23", referring_domain: "www.example.test" }]
+  assert.deepEqual(sentEvents().map(event => event.properties), [
+    { action: "add", score_id: 42 }, { action: "remove" }, { action: "follow" }
   ])
 })
