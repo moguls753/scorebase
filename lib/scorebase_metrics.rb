@@ -7,6 +7,12 @@ require_relative "request_traffic"
 class ScorebaseMetrics
   EVENTS = %w[process_action.action_controller perform.active_job].freeze
   QUEUES = %w[default extractions galleries thumbnails pdfs rag].freeze
+  HUB_ACTIONS = %w[
+    composers_index artists_index genres_index instruments_index periods_index ensembles_index
+    composer artist genre instrument period ensemble
+    composer_instrument genre_instrument period_instrument instrument_difficulty
+    christmas christmas_choir christmas_instrument
+  ].freeze
 
   # Capture arrival before the Rails middleware stack, not after the controller runs.
   class RequestStart
@@ -123,7 +129,27 @@ class ScorebaseMetrics
     if (wait = env["scorebase.queue_ms"])
       packet << "\nscorebase.queue.#{traffic}:#{wait}|ms"
     end
+    if milliseconds > 1000 && (page == "hub" || page == "search")
+      # Rails redacts even blank q values in payload[:params].
+      params = payload[:request].parameters
+      kind = page == "hub" ? hub_action(payload[:action]) : search_kind(params)
+      number = params[:page]
+      pagination = number.respond_to?(:to_i) && number.to_i > 1 ? "later" : "first"
+      packet << "\nscorebase.slow_request.#{page}.#{kind}.#{pagination}:1|c"
+    end
     packet
+  end
+
+  def hub_action(action)
+    HUB_ACTIONS.include?(action) ? action : "other"
+  end
+
+  def search_kind(params)
+    return "other" if params[:q].blank?
+    return "q_instrument" if params[:instrument].present?
+    return "other" if ScoresController::SEARCH_TRIGGER_PARAMS.any? { |key| params[key].present? }
+
+    "q_only"
   end
 
   def job_metric(payload)

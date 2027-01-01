@@ -163,7 +163,14 @@ CREATE TRIGGER scores_search_fts_ad AFTER DELETE ON scores
           COALESCE(LOWER(OLD.genre), '')
         );
       END;
-CREATE TRIGGER scores_search_fts_au AFTER UPDATE ON scores
+CREATE TRIGGER scores_search_fts_au AFTER UPDATE OF id, rowid, _rowid_, oid, deleted_at,
+                      title_search_normalized, composer_search_normalized, genre ON scores
+      WHEN (OLD.deleted_at IS NULL OR NEW.deleted_at IS NULL)
+        AND (OLD.id IS NOT NEW.id
+          OR OLD.deleted_at IS NOT NEW.deleted_at
+          OR COALESCE(LOWER(OLD.title_search_normalized), '') IS NOT COALESCE(LOWER(NEW.title_search_normalized), '')
+          OR COALESCE(LOWER(OLD.composer_search_normalized), '') IS NOT COALESCE(LOWER(NEW.composer_search_normalized), '')
+          OR COALESCE(LOWER(OLD.genre), '') IS NOT COALESCE(LOWER(NEW.genre), ''))
       BEGIN
         INSERT INTO scores_search_fts(scores_search_fts, rowid, title, composer, genre)
         SELECT 'delete', OLD.id,
@@ -191,7 +198,12 @@ CREATE TRIGGER scores_instruments_fts_ad AFTER DELETE ON scores
         INSERT INTO scores_instruments_fts(scores_instruments_fts, rowid, instruments)
         VALUES ('delete', OLD.id, LOWER(OLD.instruments));
       END;
-CREATE TRIGGER scores_instruments_fts_au AFTER UPDATE ON scores
+CREATE TRIGGER scores_instruments_fts_au AFTER UPDATE OF id, rowid, _rowid_, oid, deleted_at, instruments ON scores
+      WHEN ((OLD.deleted_at IS NULL AND OLD.instruments != '')
+         OR (NEW.deleted_at IS NULL AND NEW.instruments != ''))
+        AND (OLD.id IS NOT NEW.id
+          OR OLD.deleted_at IS NOT NEW.deleted_at
+          OR LOWER(OLD.instruments) IS NOT LOWER(NEW.instruments))
       BEGIN
         INSERT INTO scores_instruments_fts(scores_instruments_fts, rowid, instruments)
         SELECT 'delete', OLD.id, LOWER(OLD.instruments)
@@ -223,6 +235,7 @@ CREATE INDEX "index_scores_christmas_choir_by_views" ON "scores" ("deleted_at", 
 CREATE INDEX "index_scores_christmas_by_views" ON "scores" ("deleted_at", "views" DESC) WHERE deleted_at IS NULL AND (LOWER(tags) LIKE '%christmas%' OR LOWER(title) LIKE '%christmas%') IS TRUE;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20270101120000'),
 ('20261225120000'),
 ('20261222090000'),
 ('20261220230000'),

@@ -38,8 +38,42 @@ RSpec.describe ScorebaseMetrics, type: :request do
 
       get scores_path(q: "private query"), headers: browser
       get root_path(instrument: "piano"), headers: browser
-      2.times { expect(packet).to match(/\Ascorebase\.request\.search\.unmarked\.ok:\d+\|ms\z/) }
+      2.times { expect(packet.lines(chomp: true).first).to match(/\Ascorebase\.request\.search\.unmarked\.ok:\d+\|ms\z/) }
       expect(@receiver.recv_nonblock(1024, exception: false)).to eq(:wait_readable)
+    end
+
+    it "adds a bounded hub counter to the same datagram only above one second" do
+      env = browser.merge("REQUEST_METHOD" => "GET", "QUERY_STRING" => "page=2&slug=private", "scorebase.queue_ms" => 1500)
+      payload = { request: ActionDispatch::Request.new(env), controller: "HubPagesController", action: "period_instrument", status: 404 }
+      ActiveSupport::Notifications.publish("process_action.action_controller", 0.0, 1.0, "id", payload)
+      expect(packet).to eq("scorebase.request.hub.unmarked.4xx:1000|ms\nscorebase.queue.unmarked:1500|ms")
+
+      ActiveSupport::Notifications.publish("process_action.action_controller", 0.0, 1.001, "id", payload)
+      expect(packet).to eq("scorebase.request.hub.unmarked.4xx:1001|ms\nscorebase.queue.unmarked:1500|ms\n" \
+                           "scorebase.slow_request.hub.period_instrument.later:1|c")
+
+      payload[:action] = "private-action"
+      ActiveSupport::Notifications.publish("process_action.action_controller", 0.0, 1.001, "id", payload)
+      expect(packet).to end_with("\nscorebase.slow_request.hub.other.later:1|c")
+      expect(@receiver.recv_nonblock(1024, exception: false)).to eq(:wait_readable)
+    end
+
+    it "breaks down only catalogue searches by active query, filters and requested page" do
+      payload = { controller: "ScoresController", action: "index", status: 200, catalogue_search: true }
+      [
+        [{ q: "private", instrument: "piano", genre: "jazz", page: 2 }, "q_instrument.later"],
+        [{ q: "private", instrument: " ", sort: "title" }, "q_only.first"],
+        [{ q: "private", source: "smd" }, "other.first"],
+        [{ q: " ", instrument: "piano", page: [2] }, "other.first"]
+      ].each do |params, expected|
+        payload[:request] = ActionDispatch::Request.new(browser.merge("REQUEST_METHOD" => "GET", "QUERY_STRING" => params.to_query))
+        ActiveSupport::Notifications.publish("process_action.action_controller", 0.0, 1.5, "id", payload)
+        expect(packet).to eq("scorebase.request.search.unmarked.ok:1500|ms\nscorebase.slow_request.search.#{expected}:1|c")
+      end
+
+      payload.delete(:catalogue_search)
+      ActiveSupport::Notifications.publish("process_action.action_controller", 0.0, 1.5, "id", payload)
+      expect(packet).to eq("scorebase.request.other.unmarked.ok:1500|ms")
     end
 
     it "reports the proxy wait at Rack entry in the same datagram as the action" do
@@ -80,11 +114,11 @@ RSpec.describe ScorebaseMetrics, type: :request do
     it "uses Rails' error status, not the exception text, URL, slug or user agent" do
       get composer_path(slug: "private-slug"), headers: { "HTTP_USER_AGENT" => "Mozilla/5.0 (compatible; Googlebot/2.1)" }
       expect(response).to have_http_status(:not_found)
-      expect(packet).to match(/\Ascorebase\.request\.hub\.likely_bot\.4xx:\d+\|ms\z/)
+      expect(packet.lines(chomp: true).first).to match(/\Ascorebase\.request\.hub\.likely_bot\.4xx:\d+\|ms\z/)
 
       allow(Score).to receive(:catalogue_count).and_raise("private failure")
       expect { get scores_path(q: "private query"), headers: browser }.to raise_error("private failure")
-      expect(packet).to match(/\Ascorebase\.request\.search\.unmarked\.5xx:\d+\|ms\z/)
+      expect(packet.lines(chomp: true).first).to match(/\Ascorebase\.request\.search\.unmarked\.5xx:\d+\|ms\z/)
     end
 
     it "keeps serving requests and resumes sending after the exporter is replaced" do

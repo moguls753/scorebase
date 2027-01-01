@@ -16,7 +16,7 @@ scrape_configs:
       - targets: ["scorebase-statsd:9102"]
     metric_relabel_configs:
       - source_labels: [__name__]
-        regex: 'scorebase_((request|queue|job)_duration_seconds_(bucket|sum|count)|puma_(busy_threads|max_threads|backlog))'
+        regex: 'scorebase_((request|queue|job)_duration_seconds_(bucket|sum|count)|puma_(busy_threads|max_threads|backlog)|slow_requests_total)'
         action: keep
 
   - job_name: node

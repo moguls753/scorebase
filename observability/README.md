@@ -16,3 +16,17 @@ Grafana reads its initial admin password from a nonempty host secret file readab
 - Puma's cluster master samples worker reports every five seconds. Busy threads are occupied slots, excluding pending work. Backlog counts only Puma's internal queues. Gauges expire if reports stop; partial or stale worker snapshots are skipped. The StatsD scrape interval is ten seconds, so short spikes can be missed. Requests/s counts completed controller actions, not arrivals. Compare the three panels with host CPU and memory; a quiet backlog alone does not rule out delays upstream.
 - Prefetch headers take precedence. `likely_bot` is a cheap hint from absent/short agents and common crawler markers in the first 256 bytes. `unmarked` does not mean human. No request values or job arguments are sent.
 - Job duration covers `perform.active_job`, not queue wait. `failed` means an exception escaped or a callback aborted; handled retries and discards can return normally. Queues outside the fixed list are grouped as `other`.
+
+## Slow hubs and catalogue searches
+
+Controller times over 1,000 ms after rounding (the dashboard's `> 1 s` boundary) also increment `scorebase_slow_requests_total` in the same datagram. This is a subset of the request histogram, not additional requests. It combines all traffic and statuses.
+
+- `page="hub"`: `kind` is the Rails action, or `other` for actions outside the allowlist.
+- `page="search"`: `q_instrument` means both are nonblank, even with other filters. `q_only` means a nonblank query without any active catalogue filter. All other catalogue searches are `other`.
+- `pagination="later"` means the requested page number is greater than one; otherwise `first`. This does not imply the page existed or the action paginated results.
+
+```promql
+sum by (page, kind, pagination) (increase(scorebase_slow_requests_total[1h]))
+```
+
+`increase` estimates changes between scrapes. It needs at least two samples and misses events already in the first sample of a new series. For sparse cases, inspect `scorebase_slow_requests_total` directly for cumulative counts since exporter start, not hourly totals. A missing series is not proof of zero events.

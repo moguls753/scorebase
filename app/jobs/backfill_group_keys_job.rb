@@ -4,17 +4,25 @@ class BackfillGroupKeysJob < ApplicationJob
   # Idempotent, so a transient SQLite lock can safely retry from scratch
   retry_on ActiveRecord::StatementInvalid, wait: :polynomially_longer, attempts: 3
 
+  # Score requires this separator for parts and rejects it for both kinds of
+  # bare listing. Keep NULL titles in the latter pass for stale-key cleanup.
+  PART_TITLE_SQL = "COALESCE(instr(title, ' - '), 0) > 0".freeze
+
   def perform
     scope = Score.where(source: "smd").select(:id, :title, :thumbnail_url, :group_key, :smd_category, :deleted_at)
+    listings = scope.where.not(PART_TITLE_SQL)
     split_keys = Set.new
-
-    stats = {
-      part_keys: assign_part_keys(scope),
-      bundle_keys: assign_bundle_keys(scope, split_keys),
-      parent_keys: assign_parent_keys(scope, split_keys),
-      representatives: assign_representatives(split_keys: split_keys)
+    # Keep old listing keys until confirmed or cleared, never as category evidence.
+    pending_keys = {}
+    stats = {}
+    durations = {
+      parts: elapsed_ms { stats[:part_keys] = assign_part_keys(scope.where(PART_TITLE_SQL)) },
+      bundles: elapsed_ms { stats[:bundle_keys] = assign_bundle_keys(listings, split_keys, pending_keys) },
+      parents: elapsed_ms { stats[:parent_keys] = assign_parent_keys(listings, split_keys, pending_keys) },
+      stale: elapsed_ms { stats[:part_keys] += clear_stale_keys(listings, pending_keys) },
+      representatives: elapsed_ms { stats[:representatives] = assign_representatives(split_keys: split_keys) }
     }
-    logger.info "[BackfillGroupKeys] #{stats}"
+    logger.info "[BackfillGroupKeys] #{stats} durations_ms=#{durations}"
     stats
   end
 
@@ -25,9 +33,13 @@ class BackfillGroupKeysJob < ApplicationJob
 
   private
 
+  def elapsed_ms(&)
+    ActiveSupport::Benchmark.realtime(:millisecond, &)
+  end
+
   # One atomic UPDATE for promotions and demotions. CASE maps missing winners
-  # to NULL; IS NOT compares the actual flag (including false) and avoids firing
-  # both FTS triggers on unchanged rows under a database-wide lock.
+  # to NULL; IS NOT compares the actual flag (including false) and avoids
+  # rewriting unchanged rows under a database-wide lock.
   #
   # Match search's suppression rule only for separated packs. One JSON bind avoids
   # SQLite's variable limit; materialize the ranking once for both SET and WHERE.
@@ -71,21 +83,27 @@ class BackfillGroupKeysJob < ApplicationJob
     updated
   end
 
-  # After pass 1 only parts carry keys. Check them before any bundle joins:
-  # even one unknown or non-pack category makes a shared folio inconclusive.
-  def assign_bundle_keys(scope, split_keys)
-    instrumental_packs = scope.active.where.not(group_key: nil).group(:group_key)
+  def assign_bundle_keys(listings, split_keys, pending_keys)
+    # Old bare keys must not support themselves or affect the pack test. As
+    # before, existence includes deleted parts and keys from other sources.
+    parts = Score.where(PART_TITLE_SQL)
+    members = parts.or(Score.where("source IS NOT ?", "smd"))
+    instrumental_packs = parts.active.where(source: "smd").where.not(group_key: nil).group(:group_key)
                               .having("COUNT(*) = COUNT(*) FILTER (WHERE smd_category = ?)", "Choir Instrumental Pak")
                               .pluck(:group_key).to_set
 
     updated = 0
-    scope.where(group_key: nil).find_each do |score|
-      key = Score.derive_bundle_group_key(score.title, score.thumbnail_url)
-      next unless key
-      if !score.deleted? && score.smd_category&.match?(/\bChoir\z/i) && instrumental_packs.include?(key)
+    listings.find_each do |score|
+      key = members.derive_bundle_group_key(score.title, score.thumbnail_url)
+      if key && !score.deleted? && score.smd_category&.match?(/\bChoir\z/i) && instrumental_packs.include?(key)
         split_keys << key
+        key = nil
+      end
+      unless key
+        pending_keys[score.id] = score.group_key if score.group_key
         next
       end
+      next if score.group_key == key
 
       score.update_column(:group_key, key)
       updated += 1
@@ -97,31 +115,43 @@ class BackfillGroupKeysJob < ApplicationJob
   # group's unique bare candidate with a category matching the group's parts —
   # a shared HL folio code alone also links distinct SKUs (choir vocal scores,
   # audio tracks) that must stay visible as their own cards.
-  def assign_parent_keys(scope, split_keys)
-    candidates = Hash.new { |hash, key| hash[key] = [] }
-    scope.active.where(group_key: nil).where("title NOT LIKE '% - %'").find_each do |score|
+  def assign_parent_keys(listings, split_keys, pending_keys)
+    candidates = {}
+    listings.active.find_each do |score|
+      next if score.group_key && !pending_keys.key?(score.id) # confirmed bundle
+
       key = Score.derive_parent_group_key(score.title, score.thumbnail_url)
-      candidates[key] << score if key && !split_keys.include?(key)
+      next unless key && !split_keys.include?(key)
+
+      # A second listing rules out the whole key, regardless of category.
+      candidates[key] = candidates.key?(key) ? nil : [score.id, score.smd_category]
     end
 
     updated = 0
-    candidates.each do |key, scores|
-      next unless scores.one?
+    candidates.each do |key, candidate|
+      next unless candidate
 
-      parent = scores.first
-      next unless parent_category_matches_group?(parent, key)
+      id, category = candidate
+      next unless parent_category_matches_group?(category, key, pending_keys)
 
-      parent.update_column(:group_key, key)
-      updated += 1
+      previous = pending_keys.delete(id)
+      next if previous == key
+
+      updated += listings.active.where(id: id, group_key: previous).update_all(group_key: key)
     end
     updated
   end
 
-  def parent_category_matches_group?(parent, key)
-    category = parent.smd_category
+  def parent_category_matches_group?(category, key, pending_keys)
     return false if category.blank? || category.match?(/audio/i)
 
-    Score.active.where(group_key: key).where.not(id: parent.id)
-         .distinct.pluck(:smd_category).include?(category)
+    Score.active.where(group_key: key, smd_category: category).ids.any? { |id| !pending_keys.key?(id) }
+  end
+
+  # These unconfirmed keys used to be cleared in the part pass.
+  def clear_stale_keys(listings, pending_keys)
+    pending_keys.sum do |id, key|
+      listings.where(id: id, group_key: key).update_all(group_key: nil)
+    end
   end
 end

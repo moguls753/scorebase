@@ -12,6 +12,15 @@ mappings:
     histogram_options:
       buckets: [0.01, 0.025, 0.05, 0.1, 0.2, 0.35, 0.5, 0.75, 1, 2, 5, 10, 30, 60]
 
+  - match: '^scorebase\.slow_request\.(hub|search)\.(composers_index|artists_index|genres_index|instruments_index|periods_index|ensembles_index|composer|artist|genre|instrument|period|ensemble|composer_instrument|genre_instrument|period_instrument|instrument_difficulty|christmas|christmas_choir|christmas_instrument|q_instrument|q_only|other)\.(first|later)$'
+    match_type: regex
+    match_metric_type: counter
+    name: scorebase_slow_requests_total
+    labels:
+      page: "$1"
+      kind: "$2"
+      pagination: "$3"
+
   - match: '^scorebase\.queue\.(unmarked|likely_bot|prefetch)$'
     match_type: regex
     match_metric_type: observer

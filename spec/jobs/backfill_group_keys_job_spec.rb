@@ -1,8 +1,12 @@
 # frozen_string_literal: true
 
 require "rails_helper"
+require "active_record/testing/query_assertions"
 
 RSpec.describe BackfillGroupKeysJob, type: :job do
+  include ActiveSupport::Testing::Assertions
+  include ActiveRecord::Assertions::QueryAssertions
+
   let(:thumb) { "https://img.sheetmusic.direct/catalogue/product/hl-04493257-md.jpg" }
   let(:group_key) { "birds of a feather (arr. larry moore)|hl-04493257" }
 
@@ -53,14 +57,20 @@ RSpec.describe BackfillGroupKeysJob, type: :job do
       expect(orphan.reload.group_key).to be_nil
     end
 
-    it "is idempotent" do
-      score = create(:score, :smd, title: "Birds of a Feather (arr. Larry Moore) - Full Score", thumbnail_url: thumb)
-      described_class.perform_now
-      before = score.reload.attributes.slice("group_key", "is_group_representative")
+    it "moves bundles and parents directly to the new edition and writes no keys on a stable rerun" do
+      listings = ["Birds of a Feather", "Birds of a Feather (arr. Larry Moore)"].map do |title|
+        create(:score, :smd, title: "#{title} - Full Score", thumbnail_url: thumb, smd_category: "Concert Band")
+        create(:score, :smd, title: title, thumbnail_url: thumb, smd_category: "Concert Band", group_key: "#{title.downcase}|hl-123")
+      end
 
-      described_class.perform_now
-
-      expect(score.reload.attributes.slice("group_key", "is_group_representative")).to eq(before)
+      key_update = /UPDATE "?scores"? SET "?group_key"?/i
+      assert_queries_match(key_update, count: 4) do
+        expect(described_class.perform_now).to eq(part_keys: 2, bundle_keys: 1, parent_keys: 1, representatives: 2)
+      end
+      expect(listings.map { |score| score.reload.group_key }).to eq(["birds of a feather|hl-04493257", group_key])
+      assert_no_queries_match(key_update) do
+        expect(described_class.perform_now).to eq(part_keys: 0, bundle_keys: 0, parent_keys: 0, representatives: 0)
+      end
     end
 
     it "prefers the Conductor score when no Full Score exists" do
@@ -232,6 +242,20 @@ RSpec.describe BackfillGroupKeysJob, type: :job do
       expect(stretta.reload.is_group_representative).to be(true)
     end
 
+    it "counts a deleted part for bundle existence but never lets old bundle keys sustain each other" do
+      bundle = listing("Concert Band")
+      deleted = listing("Concert Band", deleted_at: Time.current)
+      part = listing("Concert Band", suffix: "Flute", deleted_at: Time.current)
+      described_class.perform_now
+      expect([bundle.reload.group_key, deleted.reload.group_key]).to eq([key, key])
+
+      part.update!(title: "No longer a part")
+      described_class.perform_now
+
+      expect([bundle, deleted, part].map { |score| score.reload.group_key }).to all(be_nil)
+      expect(bundle.is_group_representative).to be_nil
+    end
+
     it "keeps multiple voicings separate even if an uncategorized bundle was keyed first" do
       set = listing(nil)
       satb = listing("SATB Choir")
@@ -307,14 +331,18 @@ RSpec.describe BackfillGroupKeysJob, type: :job do
       expect(full.reload.is_group_representative).to be_falsey
     end
 
-    it "does not absorb a listing whose category differs from the group's parts" do
-      create(:score, :smd, title: "Birds of a Feather - Full Score", thumbnail_url: thumb, smd_category: "Choir Instrumental Pak")
+    it "does not take a category match from stale listings when the part changes category" do
+      part = create(:score, :smd, title: "Birds of a Feather - Full Score", thumbnail_url: thumb, smd_category: "SATB Choir")
       vocal = create(:score, :smd, title: "Birds of a Feather", thumbnail_url: thumb, smd_category: "SATB Choir")
+      described_class.perform_now
+      expect(vocal.reload.group_key).to eq(set_group_key)
 
+      part.update!(smd_category: "Choir Instrumental Pak")
+      create(:score, :smd, title: "Renamed", thumbnail_url: thumb, smd_category: "SATB Choir", group_key: set_group_key)
       described_class.perform_now
 
       expect(vocal.reload.group_key).to be_nil
-      expect(vocal.is_group_representative).to be_falsey
+      expect(part.reload.is_group_representative).to be(true)
     end
 
     it "never absorbs audio products" do
@@ -328,11 +356,15 @@ RSpec.describe BackfillGroupKeysJob, type: :job do
 
     it "leaves all bare listings visible when several share the group's code" do
       create(:score, :smd, title: "Birds of a Feather - Full Score", thumbnail_url: thumb, smd_category: "Concert Band")
-      twins = create_list(:score, 2, :smd, title: "Birds of a Feather", thumbnail_url: thumb, smd_category: "Concert Band")
+      set = create(:score, :smd, title: "Birds of a Feather", thumbnail_url: thumb, smd_category: "Concert Band")
+      described_class.perform_now
+      expect(set.reload.group_key).to eq(set_group_key)
 
+      other = create(:score, :smd, title: set.title, thumbnail_url: thumb, smd_category: nil)
       described_class.perform_now
 
-      expect(twins.each(&:reload).map(&:group_key)).to all(be_nil)
+      expect(set.reload.group_key).to be_nil
+      expect(other.reload.group_key).to be_nil
     end
 
     it "excludes the set listing and soft-deleted rows from the PARTS badge" do
