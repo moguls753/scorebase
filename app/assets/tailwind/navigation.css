@@ -90,7 +90,7 @@ main a:not(.mm-button):not(.mm-card):not(.dl-btn):not(.pro-editions__buy):not(.p
   text-decoration: none;
 }
 
-main a:not(.mm-button):not(.mm-card):not(.dl-btn):not(.pro-editions__buy):not(.pro-editions__hero-title):not(.pro-editions__item-price):hover {
+main a:not(.mm-button):not(.mm-card):not(.dl-btn):not(.pro-editions__buy):not(.pro-editions__hero-title):not(.pro-editions__item-price):not(.nav-icon-btn):hover {
   color: var(--color-accent);
 }
 
@@ -277,9 +277,23 @@ main a:not(.mm-button):not(.mm-card):not(.dl-btn):not(.pro-editions__buy):not(.p
    COMPACT RESULTS BAR - Sticky two-tier toolbar
    ======================================== */
 
+:root:has([data-view="results"]) {
+  --results-header-h: 0px;
+  /* Keep the scroll clearance even when 44px touch targets outgrow their rem rows. */
+  --results-bar-h: max(124px, 7.75rem);
+  --results-offset: calc(var(--results-header-h) + var(--results-bar-h));
+  scroll-padding-top: var(--results-offset);
+}
+
+@media (min-width: 40rem) {
+  :root:has([data-view="results"]) {
+    --results-bar-h: max(76px, 4.75rem);
+  }
+}
+
 .results-bar {
   position: sticky;
-  top: 0;
+  top: var(--results-header-h);
   z-index: 30;
   background: var(--color-bg-elevated);
   border-bottom: 1px solid var(--color-border);
@@ -324,18 +338,47 @@ main a:not(.mm-button):not(.mm-card):not(.dl-btn):not(.pro-editions__buy):not(.p
   border-right-color: var(--color-border);
 }
 
-/* The global header scrolls away in results, so the compact bar is the sole sticky element */
-body:has([data-view="results"]) > header {
-  position: static;
+/* On narrow results pages the collection travels with the search field. */
+@media (width < 48rem) {
+  body:has([data-view="results"]) > header {
+    position: static;
+  }
+
+  body:has([data-view="results"]) > header .saved-nav {
+    display: none;
+  }
+}
+
+@media (min-width: 48rem) {
+  :root:has([data-view="results"]) {
+    /* Taller of buttons and logo + py-5 + bottom border. */
+    --results-header-h: calc(max(var(--nav-button-size), 2rem) + 2.5rem + 1px);
+  }
+
+  body:has([data-view="results"]) > header {
+    position: sticky;
+    z-index: 30;
+  }
+
+  .results-bar .saved-nav {
+    display: none;
+  }
+}
+
+/* The fixed filter dialog is inside main's stacking context. */
+@media (width < 64rem) {
+  main:has([data-view="results"] #filter-modal:not(.hidden)) {
+    z-index: 40;
+  }
 }
 
 /* Keep the filter sidebar in view while the grid scrolls, cleared below the sticky bar */
-@media (min-width: 1024px) {
+@media (min-width: 64rem) {
   .results-sidebar {
     position: sticky;
-    top: calc(var(--results-bar-h) + 1.5rem);
+    top: calc(var(--results-offset) + 1.5rem);
     align-self: flex-start;
-    max-height: calc(100vh - var(--results-bar-h) - 3rem);
+    max-height: calc(100vh - var(--results-offset) - 3rem);
     overflow-y: auto;
   }
 }
@@ -360,12 +403,16 @@ body:has([data-view="results"]) > header {
   }
 }
 
+:root {
+  --nav-button-size: 44px;
+}
+
 /* Pro Badge Button - Bold neubrutalist accent */
 .nav-pro-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 40px;
+  height: var(--nav-button-size);
   padding: 0 14px;
   background: var(--color-bg-elevated);
   border: var(--border-width) solid var(--color-accent);
@@ -422,6 +469,36 @@ body:has([data-view="results"]) > header {
 .nav-icon-btn:active {
   transform: translate(1px, 1px);
   box-shadow: 1px 1px 0 var(--color-border);
+}
+
+:where(body > header) .nav-icon-btn {
+  width: var(--nav-button-size);
+  height: var(--nav-button-size);
+}
+
+body > header .saved-nav {
+  margin-left: auto;
+  margin-right: .5rem;
+}
+
+.nav-icon-btn.saved-nav {
+  width: auto;
+  min-width: var(--nav-button-size);
+  flex-shrink: 0;
+  gap: 5px;
+  padding: 0 10px;
+  color: var(--color-text);
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.results-bar .saved-nav {
+  min-width: calc(3rem - 2px);
+}
+
+.saved-nav [data-bookmarks-target="count"]:empty {
+  display: none;
 }
 
 /* Text variant for language button */
@@ -512,8 +589,8 @@ a.language-option:focus-visible {
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  width: 40px;
-  height: 40px;
+  width: var(--nav-button-size);
+  height: var(--nav-button-size);
   background: var(--color-bg-elevated);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-sm);

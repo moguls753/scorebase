@@ -1,4 +1,4 @@
-.saved-nav, .bookmark:not([hidden]), .saved-page :is(button, summary, a:not(.saved-link)):not([hidden]) {
+.bookmark:not([hidden]), .saved-page :is(button, summary, a:not(.saved-link)):not([hidden]) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -9,12 +9,7 @@
   cursor: pointer;
 }
 
-.saved-nav {
-  margin-left: auto;
-  margin-right: .75rem;
-}
-
-.saved-nav [data-bookmarks-target="count"], .saved-page h2 span,
+.saved-page h2 span,
 .saved-format, .saved-edition strong, .saved-page summary, .saved-search {
   color: #ffb57d;
 }
@@ -45,7 +40,7 @@
 
 .bookmark--detail { padding: .5rem; }
 @media (hover: hover) {
-  .bookmark:hover, .saved-nav:hover, .saved-page :is(button, summary, a):hover { background: var(--color-bg-hover); }
+  .bookmark:hover, .saved-page :is(button, summary, a):hover { background: var(--color-bg-hover); }
 }
 
 .saved-page :is(button, summary, a):active { background: var(--color-bg-hover); }

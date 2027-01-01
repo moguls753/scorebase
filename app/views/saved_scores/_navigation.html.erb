@@ -1,0 +1,10 @@
+<%= link_to saved_scores_path, class: "nav-icon-btn saved-nav", title: t("saved.title"),
+      data: { turbo_prefetch: false } do %>
+  <svg width="20" height="22" viewBox="0 0 22 24" fill="none" stroke="currentColor" stroke-width="2"
+       stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M7 2H19V18"/>
+    <path d="M3 6H15V22L9 18L3 22Z"/>
+  </svg>
+  <span class="sr-only"><%= t("saved.title") %></span>
+  <span data-bookmarks-target="count"></span>
+<% end %>
