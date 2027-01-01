@@ -106,6 +106,7 @@ if defined? ::Avo
     # These routes are protected by Avo's authentication
     get "rag_pipeline", to: "tools#rag_pipeline", as: :rag_pipeline
     get "affiliate_stats", to: "tools#affiliate_stats", as: :affiliate_stats
+    get "saved_score_stats", to: "tools#saved_score_stats", as: :saved_score_stats
     get "analytics", to: "tools#analytics", as: :analytics
   end
 end

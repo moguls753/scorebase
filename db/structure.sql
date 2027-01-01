@@ -234,7 +234,16 @@ CREATE INDEX "index_scores_on_group_key_and_representative" ON "scores" ("group_
 CREATE INDEX "index_scores_christmas_choir_by_views" ON "scores" ("deleted_at", "views") WHERE deleted_at IS NULL AND (LOWER(tags) LIKE '%christmas%' OR LOWER(title) LIKE '%christmas%') AND (instruments LIKE '%SATB%' OR voicing LIKE '%SATB%');
 CREATE INDEX "index_scores_christmas_by_views" ON "scores" ("deleted_at", "views" DESC) WHERE deleted_at IS NULL AND (LOWER(tags) LIKE '%christmas%' OR LOWER(title) LIKE '%christmas%') IS TRUE;
 
+CREATE TABLE IF NOT EXISTS "saved_score_adds" ("date" date NOT NULL, "score_id" integer NOT NULL, "total" integer NOT NULL, PRIMARY KEY ("date", "score_id")) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS "saved_list_actions" ("date" date NOT NULL, "action" varchar NOT NULL, "total" integer NOT NULL, PRIMARY KEY ("date", "action")) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS "saved_score_visits" ("visit_id" integer NOT NULL, "date" date NOT NULL, PRIMARY KEY ("visit_id"), CONSTRAINT "fk_rails_c543c6feb6"
+FOREIGN KEY ("visit_id")
+  REFERENCES "ahoy_visits" ("id")
+ ON DELETE CASCADE) WITHOUT ROWID;
+CREATE INDEX "index_saved_score_visits_on_date" ON "saved_score_visits" ("date");
+
 INSERT INTO "schema_migrations" (version) VALUES
+('20270101160000'),
 ('20270101120000'),
 ('20261225120000'),
 ('20261222090000'),

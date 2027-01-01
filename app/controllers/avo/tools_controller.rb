@@ -42,6 +42,12 @@ class Avo::ToolsController < Avo::ApplicationController
     @top_clicked_scores = top_clicked_scores
   end
 
+  def saved_score_stats
+    @page_title = "Saved Scores"
+    add_breadcrumb "Saved Scores"
+    @stats = SavedScoreStats.new
+  end
+
   def rag_pipeline
     @page_title = "Smart Search"
     add_breadcrumb "Smart Search"

@@ -17,6 +17,23 @@ async function track(name, properties) {
   }
 }
 
+function trackSaved(action, scoreId) {
+  if (document.prerendering) return
+  // Cached previews are interactive. Controllers signal changes only after a successful user action.
+  if (action !== "add" && action !== "remove" && document.documentElement.hasAttribute("data-turbo-preview")) return
+
+  const properties = { action }
+  if (action === "add") {
+    if (!Number.isSafeInteger(scoreId) || scoreId <= 0) return
+    properties.score_id = scoreId
+  } else if (action === "open") {
+    const list = document.querySelector('[data-saved-open="ready"]')
+    if (!list) return
+    list.dataset.savedOpen = "sent"
+  }
+  track("Saved scores", properties)
+}
+
 function trackView() {
   if (document.prerendering) {
     // Repeated loads register the same listener; read the final page at activation.
@@ -24,7 +41,8 @@ function trackView() {
     return
   }
 
-  if (!document.body.hasAttribute("data-public-page") || document.documentElement.hasAttribute("data-turbo-preview")) return
+  if (!document.body.hasAttribute("data-public-page")) return trackSaved("open")
+  if (document.documentElement.hasAttribute("data-turbo-preview")) return
 
   // Turbo can advance a results frame from / to /scores without replacing the body.
   const properties = { page: location.pathname }
@@ -52,3 +70,8 @@ document.addEventListener("turbo:load", ({ detail }) => {
 })
 document.addEventListener("buy-redirect:click", ({ detail }) => track(detail.name, detail.properties))
 document.addEventListener("stretta-format:switch", ({ detail }) => track("Stretta format switch", { direction: detail.direction }))
+document.addEventListener("bookmarks:add", ({ detail }) => trackSaved("add", detail.score_id))
+document.addEventListener("bookmarks:remove", () => trackSaved("remove"))
+document.addEventListener("saved:remove", () => trackSaved("remove"))
+document.addEventListener("saved:open", () => trackSaved("open"))
+document.addEventListener("saved:follow", () => trackSaved("follow"))

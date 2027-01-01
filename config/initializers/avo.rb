@@ -157,6 +157,7 @@ Avo.configure do |config|
     section "Tools", icon: "avo/tools" do
       link "Analytics", path: avo.analytics_path
       link "Affiliate Stats", path: avo.affiliate_stats_path
+      link "Saved Scores", path: avo.saved_score_stats_path
       link "Smart Search", path: avo.rag_pipeline_path
     end
   }

@@ -1,4 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
+import { isPageRefresh } from "controllers/application"
 import { parseSnapshot, readSaved, snapshot, writeSaved } from "saved_scores"
 
 export default class extends Controller {
@@ -15,12 +16,20 @@ export default class extends Controller {
     this.request?.abort()
   }
 
-  fragment() {
+  async fragment(event) {
     const text = location.hash.slice(1)
     if (text) return this.preview(text.length <= 2000 ? text : "")
     if (history.state?.savedPreview) return this.preview(history.state.savedPreview)
     this.pending = []
-    this.refresh()
+    const opening = !event && !isPageRefresh()
+    const loaded = await this.refresh()
+    if (!opening || !loaded || !this.element.isConnected || document.documentElement.hasAttribute("data-turbo-preview")) return
+
+    // The optional analytics module may load before or after this controller.
+    if (!this.element.dataset.savedOpen) {
+      this.element.dataset.savedOpen = "ready"
+      this.dispatch("open")
+    }
   }
 
   async file({ currentTarget }) {
@@ -104,8 +113,10 @@ export default class extends Controller {
       this.rememberPreview(null)
       this.pending = []
     }
+    let loaded = true
     const failed = () => {
       if (signal.aborted) return
+      loaded = false
       if (!ids.length) this.emptyTarget.hidden = false
       this.retryTarget.hidden = false
       this.messageTarget.textContent = this.loadErrorValue
@@ -114,6 +125,7 @@ export default class extends Controller {
       this.load(ids, this.itemsTarget, signal).catch(failed),
       this.showPreview(additions, signal).catch(failed)
     ])
+    return loaded && !signal.aborted
   }
 
   async showPreview(additions, signal) {
@@ -177,7 +189,11 @@ export default class extends Controller {
     if (this.change(ids => [...new Set([...ids, ...this.pending])])) this.cancel()
   }
 
-  remove({ currentTarget }) {
+  follow(event) {
+    if (event.isTrusted) this.dispatch("follow")
+  }
+
+  remove({ currentTarget, isTrusted }) {
     const id = Number(currentTarget.dataset.id)
     let index
     if (!this.change(ids => {
@@ -188,6 +204,7 @@ export default class extends Controller {
     this.removed = index < 0 ? null : { id, index }
     this.refresh()
     this.undoTarget.querySelector("button").focus()
+    if (isTrusted && this.removed) this.dispatch("remove")
   }
 
   async restore() {

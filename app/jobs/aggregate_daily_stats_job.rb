@@ -7,6 +7,11 @@ class AggregateDailyStatsJob < ApplicationJob
     DailyStat.aggregate_for!(Date.current)
     DailyStat.aggregate_for!(Date.current - 1)
 
+    saved_cutoff = Time.current.utc.to_date - SavedScoreStats::DAYS
+    [SavedScoreAdd, SavedListAction, SavedScoreVisit].each do |model|
+      prune_in_batches(model, :date, saved_cutoff)
+    end
+
     cutoff = RETENTION_DAYS.days.ago
     deleted_events = prune_in_batches(Ahoy::Event,  :time,       cutoff)
     deleted_visits = prune_in_batches(Ahoy::Visit, :started_at, cutoff)
