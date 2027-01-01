@@ -27,6 +27,18 @@ class Ahoy::Store < Ahoy::DatabaseStore
     properties = Ahoy::EventProperties.for(data[:name], data[:properties])
     return unless properties
 
+    # Never create or adjust a visit for list activity, or attach a saved ID to it.
+    if data[:name] == Ahoy::EventProperties::SAVED_SCORES
+      date = data[:time].utc.to_date
+      if properties[:action] == "add"
+        SavedScoreAdd.increment_for(date, properties.fetch(:score_id))
+        SavedScoreVisit.mark(date, visit.id) if visit
+      else
+        SavedListAction.increment_for(date, properties.fetch(:action))
+      end
+      return
+    end
+
     @view_domain = normalize_domain(properties.delete(:referring_domain))
     event = { name: data[:name], time: data[:time], properties: properties }
 

@@ -7,7 +7,7 @@ de:
     save_format: "%{edition} merken"
     saved: "Gemerkt"
     also: "%{edition} bereits gemerkt"
-    hint: "Gemerkt. Deine Liste bleibt in diesem Browser."
+    hint: "Im Browser gemerkt. ScoreBase zählt, wie oft diese Ausgabe gemerkt wird."
     error: "Merken ist hier gerade nicht möglich. Prüfe, ob dein Browser Websitedaten erlaubt."
     empty: "Noch nichts gemerkt? Wähle das Lesezeichen an einer Ausgabe."
     removed: "Ausgabe entfernt."
@@ -16,7 +16,7 @@ de:
     unavailable: "Nicht mehr verfügbar"
     search: "Noten suchen"
     manage: "Liste verwalten"
-    explain: "Deine Liste bleibt in diesem Browser. Wenn du die Websitedaten löschst, wird auch die Liste gelöscht."
+    explain: "Deine Liste ist in diesem Browser gespeichert. Wenn du die Websitedaten löschst, wird die Liste gelöscht, nicht die Nutzungsstatistik."
     copy_hint: "Öffne den Link auf einem anderen Gerät. Alle mit dem Link sehen eine Kopie deiner Auswahl. Spätere Änderungen bleiben hier."
     link: "Link zur Kopie"
     copy: "Link kopieren"
@@ -438,7 +438,8 @@ de:
     title: "Impressum"
     contact: "Kontakt"
     privacy: "Datenschutz"
-    privacy_desc: "ScoreBase verzichtet auf Analyse- und Werbe-Cookies. Die Nummern gemerkter Ausgaben bleiben in diesem Browser, bis du sie entfernst oder die Websitedaten löschst. Zum Anzeigen der Liste oder einer Kopie fragen wir diese Nummern im Katalog ab. Wer eine Kopie erhält, kann die Auswahl sehen."
+    privacy_desc: "ScoreBase verzichtet auf Analyse- und Werbe-Cookies. Deine Merkliste wird in diesem Browser gespeichert, bis du die Einträge oder Websitedaten löschst. Um die Liste oder die Vorschau einer Kopie anzuzeigen, sendet der Browser Ausgabennummern zur Katalogabfrage an ScoreBase. Wer eine Kopie erhält, kann die Auswahl sehen."
+    saved_privacy: "Um die Merkliste zu verbessern, zählen wir Merken, Entfernen, Öffnen und Aufrufe von Ausgabenlinks aus der Liste. Nur beim einzelnen Merken übermittelt der Browser dafür auch die Ausgabennummer an ScoreBase. Wir zählen sie pro Tag getrennt vom Besuch. Bei einem bereits erfassten Besuch (Zuordnung über gekürzte IP-Adresse und Browserkennung) vermerken wir nur, dass etwas gemerkt wurde und an welchem Tag zuerst, nicht welche Ausgabe. Wir gruppieren diese Besuche jeweils nach Gerätetyp, Herkunft (direkt/unbekannt oder extern) und Land (falls bekannt). Diese Listenstatistik umfasst den laufenden und die vorherigen 28 UTC-Tage und wird stündlich bereinigt. Das Löschen der Liste löscht sie nicht."
     back_to_search: "Zurück zur Suche"
 
   # Language names (for the toggle and filter)

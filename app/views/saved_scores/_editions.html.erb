@@ -6,7 +6,7 @@
   <article class="saved-work" data-pair="<%= [id, partner.id].min if partner %>">
     <div class="saved-edition">
       <% if score %>
-        <%= link_to score_path(score), class: "saved-link", data: { turbo_prefetch: false } do %>
+        <%= link_to score_path(score), class: "saved-link", data: { turbo_prefetch: false, action: ("click->saved#follow" unless @preview) } do %>
           <% if score.has_thumbnail? %>
             <%= image_tag score.thumbnail(width: 128), alt: "", loading: "lazy", width: 52, height: 70 %>
           <% else %>

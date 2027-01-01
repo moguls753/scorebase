@@ -1,0 +1,19 @@
+<%# locals: (label:, unit:, counts:) %>
+<div>
+  <table class="min-w-full text-sm">
+    <thead>
+      <tr class="border-b border-gray-200 text-gray-600">
+        <th class="py-2 text-left"><%= label %></th><th class="text-right"><%= unit %></th>
+      </tr>
+    </thead>
+    <tbody>
+      <% counts.each do |name, count| %>
+        <tr class="border-b border-gray-100">
+          <th class="py-2 text-left font-medium"><%= name.presence || "Unknown" %></th>
+          <td class="text-right"><%= number_with_delimiter(count) %></td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+  <% if counts.empty? %><p class="py-2 text-gray-500">No rows to show.</p><% end %>
+</div>

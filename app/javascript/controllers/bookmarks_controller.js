@@ -38,19 +38,26 @@ export default class extends Controller {
     button.setAttribute("aria-pressed", String(this.ids?.has(Number(button.dataset.id)) || false))
   }
 
-  toggle({ currentTarget }) {
+  toggle({ currentTarget, isTrusted }) {
+    const id = Number(currentTarget.dataset.id)
+    let added
     try {
       const ids = new Set(readSaved())
-      const id = Number(currentTarget.dataset.id)
       const first = !ids.size
-      if (!ids.delete(id)) ids.add(id)
+      added = !ids.delete(id)
+      if (added) ids.add(id)
       writeSaved([...ids])
       this.refresh()
       if (first) this.notify(this.hintValue)
       else this.clear()
     } catch {
       this.notify(this.errorValue)
+      return
     }
+
+    if (!isTrusted) return
+    if (added) this.dispatch("add", { detail: { score_id: id } })
+    else this.dispatch("remove")
   }
 
   notify(message) {

@@ -3,6 +3,7 @@
 class Ahoy::EventProperties
   # Stimulus reads both IDs as JavaScript numbers.
   MAX_SCORE_ID = (2**53) - 1
+  SAVED_SCORES = "Saved scores"
   SLUG = /[a-z0-9]+(?:[-_][a-z0-9]+)*/
   INSTRUMENT = Regexp.union(HubDataBuilder::VALID_INSTRUMENTS.map(&:parameterize))
   PUBLIC_PAGE = %r{
@@ -43,6 +44,14 @@ class Ahoy::EventProperties
         page_score_id: score_id(properties["page_score_id"]),
         placement: (placement if AffiliateBreakdown::PLACEMENTS.key?(placement))
       }.compact
+    when SAVED_SCORES
+      action = properties["action"]
+      if action == "add" && properties.size == 2
+        id = properties["score_id"]
+        { action: action, score_id: id } if id.is_a?(Integer) && score_id(id) && Score.active.exists?(id: id)
+      elsif properties.size == 1 && %w[remove open follow].include?(action)
+        { action: action }
+      end
     when "Stretta format switch"
       direction = properties["direction"]
       { direction: direction } if %w[print_to_download download_to_print].include?(direction)
