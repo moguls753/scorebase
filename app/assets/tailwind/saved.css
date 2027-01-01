@@ -95,12 +95,6 @@ html:has(.saved-page) { overflow-y: scroll; }
 @media (max-width: 32rem) {
   .saved-actions .mm-button { flex: 1 0 auto; }
 }
-.saved-page .mm-button-primary {
-  background: #f08435;
-  border-color: #f08435;
-  color: var(--color-bg-deep);
-}
-.saved-page .mm-button-primary:hover { background: #ffb57d; border-color: #ffb57d; }
 .saved-page .saved-note { font-size: .9rem; }
 .saved-page button:not(.saved-remove, .mm-button) {
   padding: .5rem .75rem;
