@@ -88,12 +88,7 @@
             <% end %>
           </div>
 
-          <%= link_to saved_scores_path, class: "saved-nav", data: { turbo_prefetch: false },
-                aria: { label: t("saved.title") } do %>
-            <%= render "saved_scores/icon" %>
-            <span class="hidden sm:inline"><%= t("saved.title") %></span>
-            <span data-bookmarks-target="count"></span>
-          <% end %>
+          <%= render "saved_scores/navigation" %>
           <!-- Desktop Navigation -->
           <nav class="hidden sm:flex items-center gap-2">
             <%= link_to pro_landing_path, class: "nav-pro-btn" do %>

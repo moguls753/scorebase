@@ -38,7 +38,7 @@ RSpec.describe "Language selector" do
             aggregate_failures(url) do
               expect(response).to have_http_status(:ok)
               expect(html.at_css("html")["lang"]).to eq(language)
-              expect(html.at_css("header a.nav-icon-btn")["aria-label"]).to eq(I18n.t("nav.about", locale: language))
+              expect(html.at_css("header nav a.nav-icon-btn")["aria-label"]).to eq(I18n.t("nav.about", locale: language))
               expect_switch_to(language == "en" ? "/de#{path}" : (path.presence || "/"))
               canonical = html.at_css('link[rel="canonical"]')["href"]
               alternates = html.css("link[hreflang]").to_h { |link| [link["hreflang"], link["href"]] }

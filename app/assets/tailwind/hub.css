@@ -224,7 +224,6 @@ body:has([data-view="landing"]) .browse-link-icon {
   letter-spacing: 0.025em;
   color: var(--color-text-muted);
   margin-bottom: 1.25rem;
-  scroll-margin-top: var(--results-bar-h);
 }
 
 /* Programmatic focus target; keyboard users still get rings on real controls */

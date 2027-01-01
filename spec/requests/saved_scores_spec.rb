@@ -9,6 +9,17 @@ RSpec.describe "Saved scores", type: :request do
     Nokogiri::HTML.fragment(response.body)
   end
 
+  it "links to the localized collection from the header and compact results bar" do
+    get root_path(locale: :de), params: { q: "Suite" }
+    page = Nokogiri::HTML(response.body)
+    ["body > header", ".results-bar"].each do |container|
+      link = page.css("#{container} a[href='/de/saved']").sole
+      expect(link.at_css(".sr-only").text).to eq("Merkliste")
+      expect(link["aria-label"]).to be_nil
+      expect(link.at_css('[data-bookmarks-target="count"]')).to be_present
+    end
+  end
+
   it "offers a separate bookmark for the concrete result, not a button inside a link" do
     printed
     digital
