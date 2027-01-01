@@ -10,6 +10,7 @@ ScoreBase is a Rails/SQLite sheet-music search engine for free scores and commer
 ## Local development and verification
 
 - Rails: `bin/setup --skip-server` for initial setup, `bin/dev` to start. Use RSpec for Rails: `bundle exec rspec spec/path/to/example_spec.rb` while iterating, then `bundle exec rspec`. Keep specs focused on observable behavior.
+- Keep automated tests proportional to risk. For internal analytics, focus on privacy boundaries, counting rules and effects on existing metrics. Reuse shared coverage; verify dashboard presentation, navigation and browser variants manually unless they introduce a distinct material risk.
 - Lint changed Ruby files with `bin/rubocop path/to/file.rb`. CI also runs `bin/brakeman --no-pager`, `bin/bundler-audit` and `bin/importmap audit`. See `.github/workflows/ci.yml` for test DB preparation, asset build and the full checks.
 - Python: from `rag/`, in a Python 3.11+ virtual environment, install dependencies with `python -m pip install -r requirements.txt` and run `python -m pytest`. Start the local API on loopback only: `python -m uvicorn src.api.main:app --host 127.0.0.1 --port 8001`. Keep the runtime image's dependencies in `rag/requirements-prod.txt` separate from development dependencies.
 - Prefer short comments only where a future edit could violate a non-obvious constraint. Use bind parameters or Arel for SQL predicates; do not silence a Brakeman finding just to accept interpolated SQL.
