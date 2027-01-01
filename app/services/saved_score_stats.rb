@@ -1,8 +1,7 @@
 class SavedScoreStats
   DAYS = 28
-  MIN_COUNT = 5
 
-  attr_reader :dates, :visit_groups, :actions, :sources, :top_scores
+  attr_reader :dates, :visit_groups, :actions, :sources, :editions
 
   def initialize(today: Time.current.utc.to_date)
     @dates = (today - DAYS)..today.yesterday
@@ -10,18 +9,18 @@ class SavedScoreStats
 
     adds = SavedScoreAdd.where(date: dates)
     @actions = SavedListAction.where(date: dates).group(:action).sum(:total)
-    @actions["add"] = adds.sum(:total)
-    @actions.select! { |_, count| count >= MIN_COUNT }
+    saves = adds.sum(:total)
+    @actions["add"] = saves if saves.positive?
 
     # Keep the small set of saved IDs outside the SQLite join, not the entire active catalogue.
     totals = adds.group(:score_id).select(:score_id, "SUM(total) AS saves")
     catalogue = Score.active.from(totals, :counts).joins("CROSS JOIN scores ON scores.id = counts.score_id")
-    @sources = catalogue.group(:source).having("SUM(counts.saves) >= ?", MIN_COUNT)
+    @sources = catalogue.group(:source)
       .order(Arel.sql("SUM(counts.saves) DESC")).sum("counts.saves")
-    @top_scores = catalogue.where("counts.saves >= ?", MIN_COUNT)
+    @editions = catalogue
       .select(:id, :title, :catalog_number, :composer, :source, :main_instrument, :instruments, :smd_category,
               *Score::COMMERCIAL_PARTNERS.values.map(&:price_column), "counts.saves")
-      .order(Arel.sql("counts.saves DESC, scores.id")).limit(20).to_a
+      .order(Arel.sql("counts.saves DESC, scores.id")).to_a
   end
 
   private
@@ -37,6 +36,6 @@ class SavedScoreStats
   end
 
   def groups(visits, dimension)
-    visits.group(dimension).having("COUNT(*) >= ?", MIN_COUNT).order(Arel.sql("COUNT(*) DESC")).limit(20).count
+    visits.group(dimension).order(Arel.sql("COUNT(*) DESC")).count
   end
 end
